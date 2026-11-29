@@ -317,6 +317,12 @@ async function showVersion() {
   try {
     const v = await api("/api/version");
     $("version").textContent = v.commit ? `Version ${v.commit} · ${fmtDate(v.date)}` : "Version unknown";
+    const last = v.last_update;
+    if (last && last.message && !$("update").disabled) {
+      const when = new Date(last.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      const icon = last.result === "rolled_back" || last.result === "skipped" ? "⚠" : last.result === "offline" ? "•" : "✓";
+      $("update-status").textContent = `${icon} Last check, ${when}: ${last.message}`;
+    }
     return v;
   } catch { $("version").textContent = "Version unknown"; return {}; }
 }

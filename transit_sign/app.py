@@ -155,6 +155,7 @@ class ConfigIn(BaseModel):
 
 
 UPDATE_REQUEST = board.ROOT / ".update-request"  # watched by transit-sign-update.path on a Pi
+UPDATE_STATUS = board.ROOT / ".update-status"    # written by pi/update.sh after each run
 
 
 def version() -> dict:
@@ -169,7 +170,12 @@ def version() -> dict:
 
 @app.get("/api/version")
 def api_version():
-    return {**version(), "update_pending": UPDATE_REQUEST.exists()}
+    last = None
+    try:
+        last = dict(line.split("=", 1) for line in UPDATE_STATUS.read_text().splitlines() if "=" in line)
+    except OSError:
+        pass
+    return {**version(), "update_pending": UPDATE_REQUEST.exists(), "last_update": last}
 
 
 @app.post("/api/update")

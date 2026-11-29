@@ -89,3 +89,13 @@ def test_headline_one_direction(client):
     client.post("/api/config", json={**body, "headline": "L"})  # back to both directions
     assert "headline_dir" not in board.load_config()
     assert client.post("/api/config", json={**body, "headline": "L", "headline_dir": "X"}).status_code == 422
+
+
+def test_version_reports_last_update_result(client, monkeypatch, tmp_path):
+    st = tmp_path / ".update-status"
+    monkeypatch.setattr(app_mod, "UPDATE_STATUS", st)
+    assert client.get("/api/version").json()["last_update"] is None
+    st.write_text("result=rolled_back\nat=2026-11-29T04:05:00-05:00\nversion=abc1234\n"
+                  "message=Version def5678 didn't work, so the sign went back to abc1234.\n")
+    last = client.get("/api/version").json()["last_update"]
+    assert last["result"] == "rolled_back" and last["message"].startswith("Version def5678")

@@ -5,3 +5,6 @@ __pycache__/
 # Your own stations and home location. Never committed.
 config.json
 .update-request
+# Written on a Pi by pi/update.sh
+.update-status
+.update-bad

@@ -40,7 +40,7 @@ The board appears within 20 seconds. That's it.
 To change stations later, open `http://transit-sign.local:8000/setup` on your phone. If that address doesn't open (some Android phones don't support `.local` names), use the number address that was under the QR code, e.g. `http://192.168.1.23:8000/setup`.
 
 ## Updates
-Automatic. The sign checks for a new version every night at about 4am and a few minutes after every start-up, so unplugging the Pi and plugging it back in also updates it.
+Automatic, and only versions that passed the tests. If an update ever breaks the sign, it goes back to the previous version by itself. The sign checks for a new version every night at about 4am and a few minutes after every start-up, so unplugging the Pi and plugging it back in also updates it.
 
 **Raspberry Pi OS** (including security fixes) updates itself every other month: on the 1st of January, March, May, July, September and November at about 4:45am. The Pi restarts afterwards, so the sign is dark for a couple of minutes. If the Pi was off then, it catches up shortly after it's next turned on. To run it now over SSH: `sudo systemctl start transit-sign-os-update`.
 

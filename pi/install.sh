@@ -24,9 +24,10 @@ main() {
     sudo apt-get install -y git </dev/null
   fi
   if [ -d "$dir/.git" ]; then
-    git -C "$dir" pull --ff-only </dev/null
+    git -C "$dir" pull --ff-only origin stable </dev/null 2>/dev/null || git -C "$dir" pull --ff-only </dev/null
   else
-    git clone "$repo" "$dir" </dev/null
+    # Start from the latest tested version; fall back to main if there isn't one yet.
+    git clone --branch stable "$repo" "$dir" </dev/null 2>/dev/null || git clone "$repo" "$dir" </dev/null
   fi
 
   bash "$dir/pi/setup.sh" </dev/null

@@ -68,7 +68,14 @@ Top-level options, all optional: `"headline": "L"` picks the line for the big "n
 
 Walking times are estimated from straight-line distance, so change them on the setup page if yours differ.
 
-## Tests
+## Safe updates
+Signs update themselves, so a mistake must never reach them:
+1. Every change to `main` runs the tests on GitHub (`.github/workflows/tests.yml`), on the Python versions Raspberry Pi OS ships, and checks the Pi scripts.
+2. Only when everything passes is the `stable` branch moved forward. Signs install `stable`, never `main` directly.
+3. After installing, a sign checks that its pages still answer. If not, it goes back to the version it had, remembers the broken one so it isn't tried again, and carries on.
+
+The setup page's **Sign software** section shows the result of the last check. A copy of this project without the workflow has no `stable` branch, and its signs simply follow `main`.
+
 ```bash
 pip install -r requirements-dev.txt
 pytest

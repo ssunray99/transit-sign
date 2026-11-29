@@ -1,0 +1,61 @@
+# Runs the tests on every change. When a change to main passes, the "stable" branch is
+# moved forward to it. Signs install only "stable" (see pi/update.sh), so a change that
+# fails the tests never reaches them.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # Raspberry Pi OS Bookworm ships Python 3.11; Trixie ships 3.13.
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Tests
+        run: pytest -q
+      - name: Pi scripts parse
+        run: for f in pi/*.sh; do bash -n "$f"; done
+      - name: Pi scripts have no errors
+        run: shellcheck -S error pi/*.sh
+
+  release:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-stable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Move stable to this tested version
+        run: |
+          set -eu
+          if git fetch -q origin stable; then
+            if git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+              echo "stable already includes $GITHUB_SHA (a newer run got there first)."
+              exit 0
+            fi
+            if ! git merge-base --is-ancestor FETCH_HEAD "$GITHUB_SHA"; then
+              echo "::error::stable has commits that aren't on main; fix by hand."
+              exit 1
+            fi
+          fi
+          git push origin "$GITHUB_SHA:refs/heads/stable"
+          echo "stable -> $GITHUB_SHA"
