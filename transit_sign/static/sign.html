@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Departures</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #050403;
+    --panel: #0c0906;
+    --rule: #2a1a08;
+    --led: #ffa21f;        /* the amber of MTA countdown clocks */
+    --led-dim: #8f5c17;
+    --led-off: #1e1408;
+    --red: #ff4a2a;
+    --green: #8dff4a;
+    --u: clamp(10px, min(1.35vw, 1.75vh), 22px);   /* one "row" unit; everything scales from it */
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); }
+  body {
+    color: var(--led);
+    font-family: "Doto", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-weight: 900;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    overflow-x: hidden;
+    -webkit-font-smoothing: none;
+    cursor: none;
+  }
+  body.pointer { cursor: default; }
+
+  .board {
+    min-height: 100%;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    gap: calc(var(--u) * .9);
+    padding: calc(var(--u) * 1.2) max(16px, calc(var(--u) * 1.4));
+    position: relative;
+  }
+  /* LED dot grid laid over everything: makes any glyph read as a matrix of lamps */
+  .board::after {
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(circle, transparent 38%, rgba(0,0,0,.62) 62%) 0 0 / 4px 4px;
+    mix-blend-mode: multiply;
+  }
+
+  header {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 1em;
+    font-size: calc(var(--u) * 1.5);
+    border-bottom: 2px solid var(--rule);
+    padding-bottom: calc(var(--u) * .5);
+  }
+  header .where { color: var(--led); text-shadow: 0 0 .35em rgba(255,140,0,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header .clock { font-size: 1.25em; font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 .35em rgba(255,140,0,.55); }
+  header .clock .sec { color: var(--led-dim); }
+
+  .stations {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 34em), 1fr));
+    gap: calc(var(--u) * .9);
+    align-content: start;
+    font-size: var(--u);
+  }
+  .station {
+    background: var(--panel);
+    border: 2px solid var(--rule);
+    border-radius: 6px;
+    padding: .8em 1em 1em;
+    box-shadow: inset 0 0 2.5em rgba(0,0,0,.9);
+  }
+  .station h2 {
+    margin: 0 0 .6em; font-size: 1.35em; font-weight: 900;
+    display: flex; justify-content: space-between; align-items: baseline; gap: 1em;
+  }
+  .station h2 .walk { font-size: .85em; color: var(--led-dim); white-space: nowrap; }
+  .dir + .dir { margin-top: .7em; padding-top: .6em; border-top: 1px dashed var(--rule); }
+  .dir-label { font-size: .95em; color: var(--led-dim); margin-bottom: .25em; }
+
+  .row {
+    display: grid;
+    grid-template-columns: 1.6em 2.1em 1fr auto;
+    align-items: center; gap: .55em;
+    font-size: 1.6em; line-height: 1.55;
+    text-shadow: 0 0 .35em rgba(255,140,0,.5);
+  }
+  .row .n { color: var(--led-dim); text-shadow: none; }
+  .row .to { white-space: nowrap; overflow: hidden; text-overflow: clip; }
+  .row .eta { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .row .eta small { font-size: .62em; margin-left: .2em; }
+  .row.miss { color: var(--led-dim); text-shadow: none; }
+  .row.miss .bullet { opacity: .45; }
+  .row.now:not(.miss) .eta { animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: .15; } }
+
+  .bullet {
+    width: 1.35em; height: 1.35em; border-radius: 50%;
+    display: grid; place-items: center;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-weight: 700; font-size: .78em; letter-spacing: 0; line-height: 1;
+    text-shadow: none;
+    box-shadow: 0 0 .4em rgba(255,255,255,.12);
+  }
+  .empty { font-size: 1.2em; color: var(--led-dim); padding: .2em 0; }
+
+  footer {
+    border-top: 2px solid var(--rule);
+    padding-top: calc(var(--u) * .5);
+    font-size: calc(var(--u) * 1.3);
+    overflow: hidden; white-space: nowrap;
+    text-shadow: 0 0 .35em rgba(255,140,0,.5);
+  }
+  .ticker { display: inline-block; padding-left: 100%; animation: scroll var(--dur, 30s) linear infinite; }
+  .ticker b { color: var(--green); font-weight: 900; }
+  .ticker .warn { color: var(--red); }
+  @keyframes scroll { to { transform: translateX(-100%); } }
+  @media (prefers-reduced-motion: reduce) {
+    .ticker { animation: none; padding-left: 0; white-space: normal; }
+    .row.now .eta { animation: none; }
+  }
+  .stale header .clock::after { content: " ●"; color: var(--red); }
+  /* ?lite: for slow devices like a Raspberry Pi 3. Drops the full-screen blend and glow,
+     which are the expensive parts to repaint. */
+  .lite .board::after { display: none; }
+  .lite * { text-shadow: none !important; box-shadow: none !important; }
+</style>
+</head>
+<body>
+<div class="board" id="board">
+  <header>
+    <div class="where" id="where">Departures</div>
+    <div class="clock" id="clock">--:--</div>
+  </header>
+  <main class="stations" id="stations" aria-live="polite">
+    <div class="station"><div class="empty">Loading arrivals…</div></div>
+  </main>
+  <footer><span class="ticker" id="ticker">Live MTA arrivals · trains you can't reach on foot are dimmed</span></footer>
+</div>
+<script>
+const POLL_MS = 20000;
+if (new URLSearchParams(location.search).has("lite")) document.body.classList.add("lite");
+const $ = id => document.getElementById(id);
+let data = null, skew = 0, lastOk = 0, lastTicker = "";
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const nowS = () => Date.now() / 1000 + skew;
+
+function bullet(route) {
+  const c = (data.routes || {})[route] || { bg: "#888", fg: "#000" };
+  return `<span class="bullet" style="background:${c.bg};color:${c.fg}">${esc(route)}</span>`;
+}
+
+function render() {
+  if (!data) return;
+  const t = nowS();
+  const leave = [];
+  $("stations").innerHTML = data.stations.map(st => {
+    const dirs = st.directions.map(d => {
+      const trains = d.trains
+        .map(tr => ({ ...tr, m: (tr.at - t) / 60 }))
+        .filter(tr => tr.m > -0.25);
+      const first = trains.find(tr => tr.m >= st.walk_min);
+      if (first) leave.push({ st, d, tr: first, leaveIn: Math.floor(first.m - st.walk_min) });
+      const rows = trains.length ? trains.map((tr, i) => {
+        const m = Math.max(0, Math.floor(tr.m));
+        const eta = tr.m < 1 ? "NOW" : `${m}<small>MIN</small>`;
+        const cls = ["row", tr.m < st.walk_min ? "miss" : "", tr.m < 1 ? "now" : ""].join(" ");
+        return `<div class="${cls}"><span class="n">${i + 1}.</span>${bullet(tr.route)}<span class="to">${esc(tr.to)}</span><span class="eta">${eta}</span></div>`;
+      }).join("") : `<div class="empty">No trains scheduled</div>`;
+      return `<div class="dir"><div class="dir-label">To ${esc(d.label)}</div>${rows}</div>`;
+    }).join("");
+    return `<section class="station"><h2><span>${esc(st.name)}</span><span class="walk">${st.walk_min} min walk</span></h2>${dirs}</section>`;
+  }).join("");
+
+  // Ticker: when to head out for the next train you can actually catch.
+  leave.sort((a, b) => a.leaveIn - b.leaveIn);
+  let msg = leave.slice(0, 5).map(({ st, d, tr, leaveIn }) =>
+    `${leaveIn <= 0 ? "<b>Leave now</b>" : `Leave in <b>${leaveIn} min</b>`} for the ${esc(tr.route)} to ${esc(tr.to)} at ${esc(st.name)}`
+  ).join("  ◆  ");
+  if (!msg) msg = "No catchable trains in the next hour";
+  if (data.errors && data.errors.length) msg += `  ◆  <span class="warn">Feed trouble: ${esc(data.errors.join(", "))}</span>`;
+  if (Date.now() - lastOk > 120000) msg = `<span class="warn">Can't reach the MTA. Showing the last known times.</span>  ◆  ` + msg;
+  if (msg !== lastTicker) {           // only restart the scroll when the words change
+    lastTicker = msg;
+    const tk = $("ticker");
+    tk.innerHTML = msg;
+    tk.style.setProperty("--dur", `${Math.max(18, tk.textContent.length / 6)}s`);
+  }
+}
+
+function tickClock() {
+  const d = new Date((nowS()) * 1000);
+  const h = d.getHours() % 12 || 12, mm = String(d.getMinutes()).padStart(2, "0"), ss = String(d.getSeconds()).padStart(2, "0");
+  $("clock").innerHTML = `${h}:${mm}<span class="sec">:${ss}</span>`;
+  document.body.classList.toggle("stale", Date.now() - lastOk > 120000);
+}
+
+async function poll() {
+  try {
+    const r = await fetch("api/arrivals", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+    skew = data.now - Date.now() / 1000;
+    lastOk = Date.now();
+    $("where").textContent = `${data.home} · Departures`;
+    document.title = `${data.home} Departures`;
+  } catch (e) {
+    if (!data) $("stations").innerHTML = `<div class="station"><div class="empty">Can't load arrivals (${esc(e.message)}). Retrying…</div></div>`;
+  }
+  render();
+}
+
+poll();
+setInterval(poll, POLL_MS);
+setInterval(() => { tickClock(); }, 1000);
+setInterval(render, 5000);
+tickClock();
+
+// Keep a wall tablet awake, and hide the cursor unless the mouse moves.
+async function wake() { try { await navigator.wakeLock?.request("screen"); } catch {} }
+wake(); document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && wake());
+let hideT; document.addEventListener("mousemove", () => { document.body.classList.add("pointer"); clearTimeout(hideT); hideT = setTimeout(() => document.body.classList.remove("pointer"), 3000); });
+document.addEventListener("dblclick", () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
+</script>
+</body>
+</html>

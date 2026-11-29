@@ -1,0 +1,26 @@
+{
+  "home": { "label": "Union Square", "lat": 40.7359, "lon": -73.9911 },
+  "stations": [
+    {
+      "name": "14 St-Union Sq",
+      "stop_id": "L03",
+      "routes": ["L"],
+      "lat": 40.7348, "lon": -73.9905,
+      "directions": { "N": "8 Av", "S": "Brooklyn" }
+    },
+    {
+      "name": "Union Sq 4 5 6",
+      "stop_id": "635",
+      "routes": ["4", "5", "6"],
+      "lat": 40.7349, "lon": -73.9899,
+      "directions": { "N": "Uptown", "S": "Downtown" }
+    },
+    {
+      "name": "Union Sq N Q R W",
+      "stop_id": "R20",
+      "routes": ["N", "Q", "R", "W"],
+      "lat": 40.7359, "lon": -73.9906,
+      "directions": { "N": "Uptown & Queens", "S": "Downtown & Brooklyn" }
+    }
+  ]
+}
