@@ -39,8 +39,7 @@
 
   .board {
     min-height: 100%;
-    display: grid;
-    grid-template-rows: auto 1fr auto;
+    display: flex; flex-direction: column;
     gap: calc(var(--u) * .9);
     padding: calc(var(--u) * 1.2) max(16px, calc(var(--u) * 1.4));
     position: relative;
@@ -84,6 +83,7 @@
   .ticker .when { color: var(--led-dim); text-shadow: none; }
 
   .stations {
+    flex: 1;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 34em), 1fr));
     gap: calc(var(--u) * .9);
@@ -146,6 +146,33 @@
     .ticker { animation: none; padding-left: 0; white-space: normal; }
     .row.now .eta { animation: none; }
   }
+  /* Headline strip: next train on your main line, and Citi Bike */
+  .hero {
+    display: flex; gap: calc(var(--u) * 1.4); align-items: stretch; justify-content: space-between;
+    font-size: calc(var(--u) * 1.2);
+  }
+  .hero[hidden] { display: none; }
+  .next { display: grid; gap: .25em; min-width: 0; }
+  .next .line {
+    display: flex; align-items: center; gap: .55em; font-size: 1.3em; white-space: nowrap; overflow: hidden;
+    text-shadow: 0 0 .35em rgba(255,140,0,.5);
+  }
+  .next .line .bullet { flex: none; }
+  .next .leave { color: var(--green); }
+  .next .leave.now { animation: blink 1s steps(1) infinite; }
+  .next .at { color: var(--led-dim); font-size: .72em; text-shadow: none; overflow: hidden; text-overflow: ellipsis; }
+  .bike {
+    display: grid; gap: .2em; align-content: center; min-width: 0;
+    border-left: 2px solid var(--rule); padding-left: 1em;
+  }
+  .bike .label { color: var(--blue); font-size: .85em; }
+  .bike .dock { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--led-dim); }
+  .bike .dock b { color: var(--led); font-weight: 900; }
+  .bike .dock .name { color: var(--led); }
+  @media (max-width: 760px) {
+    .hero { flex-direction: column; }
+    .bike { border-left: 0; padding-left: 0; border-top: 2px solid var(--rule); padding-top: .5em; }
+  }
   .station.setup {
     grid-column: 1 / -1; display: flex; gap: 2.4em; align-items: center; justify-content: center;
     padding: 2.4em; font-size: 1.15em; text-transform: none;
@@ -170,6 +197,10 @@
     <div class="wx" id="wx"></div>
     <div class="clock" id="clock">--:--</div>
   </header>
+  <section class="hero" id="hero" hidden aria-live="polite">
+    <div class="next" id="next"></div>
+    <div class="bike" id="bike"></div>
+  </section>
   <main class="stations" id="stations" aria-live="polite">
     <div class="station"><div class="empty">Loading arrivals…</div></div>
   </main>
@@ -189,6 +220,42 @@ function bullet(route) {
   return `<span class="bullet" style="background:${c.bg};color:${c.fg}">${esc(route)}</span>`;
 }
 
+// Headline: the next train on your main line you can still walk to, per direction,
+// from whichever of your stations gets you on it soonest; and Citi Bike nearby.
+function renderHero(t) {
+  const hr = data.headline, parts = [];
+  if (hr) {
+    const best = {}, labels = {};
+    for (const st of data.stations) for (const d of st.directions) {
+      if (!(st.routes || []).includes(hr)) continue;
+      labels[d.dir] = labels[d.dir] || d.label;
+      for (const tr of d.trains) {
+        if (tr.route !== hr) continue;
+        const m = (tr.at - t) / 60;
+        if (m < st.walk_min) continue;
+        const leaveIn = m - st.walk_min;
+        if (!best[d.dir] || leaveIn < best[d.dir].leaveIn) best[d.dir] = { st, tr, m, leaveIn };
+      }
+    }
+    for (const dir of Object.keys(labels)) {
+      const b = best[dir];
+      parts.push(b
+        ? `<div class="line">${bullet(hr)}<span>to ${esc(b.tr.to)}</span><span class="leave ${b.leaveIn < 1 ? "now" : ""}">${b.leaveIn < 1 ? "Leave now" : `Leave in ${Math.floor(b.leaveIn)} min`}</span><span class="at">${esc(b.st.name)} · ${Math.floor(b.m)} min</span></div>`
+        : `<div class="line">${bullet(hr)}<span>to ${esc(labels[dir])}</span><span class="at">No train you can catch in the next hour</span></div>`);
+    }
+  }
+  $("next").innerHTML = parts.join("");
+  const bikes = data.citibike || [];
+  $("bike").innerHTML = bikes.length ? `<div class="label">Citi Bike</div>` + bikes.map(b =>
+    `<div class="dock"><span class="name">${esc(b.name)}</span> · <b>${b.bikes}</b> bikes <b>${b.ebikes}</b> e-bikes <b>${b.docks}</b> docks</div>`).join("") : "";
+  $("bike").hidden = !bikes.length;
+  $("hero").hidden = !parts.length && !bikes.length;
+}
+
+// Trains shown per direction: 3, or fewer when that wouldn't fit the screen.
+let perDir = 3;
+function fits() { return document.documentElement.scrollHeight <= innerHeight + 2; }
+
 function render() {
   if (!data) return;
   const t = nowS();
@@ -197,7 +264,8 @@ function render() {
     const dirs = st.directions.map(d => {
       const trains = d.trains
         .map(tr => ({ ...tr, m: (tr.at - t) / 60 }))
-        .filter(tr => tr.m > -0.25);
+        .filter(tr => tr.m > -0.25)
+        .slice(0, perDir);
       const first = trains.find(tr => tr.m >= st.walk_min);
       if (first) leave.push({ st, d, tr: first, leaveIn: Math.floor(first.m - st.walk_min) });
       const rows = trains.length ? trains.map((tr, i) => {
@@ -211,6 +279,8 @@ function render() {
     const badge = st.alert ? `<span class="badge">${st.alert.routes.map(bullet).join("")}${esc(st.alert.label)}</span>` : "";
     return `<section class="station"><h2><span class="title"><span>${esc(st.name)}</span>${badge}</span><span class="walk">${st.walk_min} min walk</span></h2>${dirs}</section>`;
   }).join("");
+
+  renderHero(t);
 
   // Ticker: service alerts for your lines, with what to do and why.
   const alerts = data.alerts || [];
@@ -232,7 +302,10 @@ function render() {
     tk.innerHTML = msg;
     tk.style.setProperty("--dur", `${Math.max(18, tk.textContent.length / 6)}s`);
   }
+  // On a wall screen everything must fit; a phone can scroll.
+  if (perDir > 2 && innerWidth > 700 && !fits()) { perDir--; render(); }
 }
+addEventListener("resize", () => { perDir = 3; render(); });
 
 function tickClock() {
   const d = new Date((nowS()) * 1000);
@@ -246,6 +319,7 @@ let setupShown = false;
 async function showSetup() {
   if (setupShown) return;
   setupShown = true;
+  $("hero").hidden = true;
   let urls = [];
   try { urls = (await (await fetch("api/setup-info", { cache: "no-store" })).json()).urls || []; } catch {}
   $("where").textContent = "Transit sign · Setup";

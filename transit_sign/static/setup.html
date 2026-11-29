@@ -24,6 +24,8 @@
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
+  /* fields scrolled to (by tapping or the keyboard) stay clear of the Save bar pinned to the bottom */
+  input, select, label.check { scroll-margin-bottom: 140px; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -66,6 +68,17 @@
 
   .namebox { margin-top: 12px; display: grid; gap: 6px; }
   .namebox label { font-size: 14px; color: var(--muted); }
+  .extras { display: grid; gap: 6px; min-width: 0; }
+  .extras > label { font-size: 14px; color: var(--muted); }
+  select {
+    width: 100%; max-width: 100%; min-width: 0;
+    font: inherit; color: var(--text); background: var(--card); border: 1.5px solid var(--line);
+    border-radius: 10px; padding: 12px 14px; appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 20px) 55%, calc(100% - 14px) 55%; background-size: 6px 6px; background-repeat: no-repeat;
+  }
+  label.check { display: flex; gap: 10px; align-items: center; font-size: 16px; color: var(--text); cursor: pointer; }
+  label.check input { width: 22px; height: 22px; accent-color: var(--amber); margin: 0; }
 
   .stations { display: grid; gap: 8px; }
   label.station {
@@ -135,6 +148,13 @@
     <h2><span class="num">2</span> Your stations</h2>
     <p class="hint" style="margin:0 0 10px">The closest ones are ticked. Change the walk times if yours are different.</p>
     <div class="stations" id="stations"></div>
+    <div class="extras">
+      <h2 style="margin-top:22px"><span class="num">3</span> At the top of the board</h2>
+      <label for="headline">Big "next train" line</label>
+      <select id="headline"></select>
+      <p class="hint" style="margin:4px 0 12px">Shows when to leave for the next train you can catch, in each direction.</p>
+      <label class="check"><input type="checkbox" id="citibike" checked> Citi Bike: bikes and docks nearest you</label>
+    </div>
   </section>
 
   <div class="done" id="done" hidden role="status">
@@ -188,7 +208,22 @@ async function pickHome(m) {
   renderStations(near);
 }
 
+let nearRoutes = {};  // stop_id -> lines, for the headline choices
+
+function headlineChoices() {
+  const sel = $("headline"), was = sel.value || sel.dataset.want || "auto";
+  const ticked = [...document.querySelectorAll("label.station input[type=checkbox]:checked")].map(c => c.value);
+  const all = ticked.flatMap(id => nearRoutes[id] || []);
+  const lines = [...new Set(all)].sort((a, b) => (isNaN(a) - isNaN(b)) || a.localeCompare(b));
+  // Same rule as the sign: the line serving the most of your stations, first listed on a tie.
+  const auto = [...new Set(all)].reduce((best, r) => all.filter(x => x === r).length > all.filter(x => x === best).length ? r : best, all[0]);
+  sel.innerHTML = `<option value="auto">Automatic${auto ? ` (${esc(auto)} train)` : ""}</option>` +
+    lines.map(r => `<option value="${esc(r)}">${esc(r)} train</option>`).join("") + `<option value="off">Off</option>`;
+  sel.value = [...sel.options].some(o => o.value === was) ? was : "auto";
+}
+
 function renderStations(near) {
+  near.forEach(s => nearRoutes[s.stop_id] = s.routes);
   // Keep your saved choices if any of them are near this address; after a move, start
   // again from the closest stations.
   let prev = existing ? Object.fromEntries(existing.stations.map(s => [s.stop_id, s])) : null;
@@ -206,11 +241,13 @@ function renderStations(near) {
     </label>`;
   }).join("") : `<p class="error">No subway stations within a 25-minute walk of that address.</p>`;
   $("step2").hidden = false;
+  headlineChoices();
   $("savebar").hidden = !near.length;
   $("done").hidden = true;
 }
 
 $("label").addEventListener("input", () => { labelEdited = true; });
+$("stations").addEventListener("change", e => { if (e.target.type === "checkbox") headlineChoices(); });
 
 $("search").addEventListener("submit", async e => {
   e.preventDefault();
@@ -244,7 +281,9 @@ $("save").addEventListener("click", async () => {
   $("save").disabled = true; $("status").textContent = "Saving…";
   try {
     const res = await api("/api/config", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ home: { label: ($("label").value.trim() || "Departures").slice(0, 40), ...home }, stations }) });
+      body: JSON.stringify({ home: { label: ($("label").value.trim() || "Departures").slice(0, 40), ...home }, stations,
+        headline: $("headline").value === "auto" ? null : $("headline").value === "off" ? "" : $("headline").value,
+        citibike: $("citibike").checked }) });
     existing = res.config;
     $("status").textContent = "";
     $("done").hidden = false; $("done").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -299,6 +338,8 @@ showVersion();
     colors = info.routes || {};
     if (info.config) {
       existing = info.config;
+      $("headline").dataset.want = !("headline" in existing) ? "auto" : (existing.headline || "off");
+      $("citibike").checked = existing.citibike !== false;
       const h = existing.home;
       $("label").value = h.label;
       $("q").placeholder = "Search a new address to move the sign";

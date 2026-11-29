@@ -202,3 +202,44 @@ def summarize_weather(w: dict) -> dict:
         out["outlook"] = f"{what} likely by {hour}"
         break
     return out
+
+
+# ---- Citi Bike ---------------------------------------------------------------
+
+CITIBIKE_INFO_URL = "https://gbfs.lyft.com/gbfs/1.1/bkn/en/station_information.json"
+CITIBIKE_STATUS_URL = "https://gbfs.lyft.com/gbfs/1.1/bkn/en/station_status.json"
+CITIBIKE_INFO_TTL_S = 24 * 3600
+# The status file is ~1 MB and isn't compressed: every 3 minutes keeps data use modest.
+CITIBIKE_STATUS_TTL_S = 180
+
+
+def fetch_citibike() -> tuple[dict, dict]:
+    info = _get_json("citibike-info", CITIBIKE_INFO_URL, CITIBIKE_INFO_TTL_S)
+    status = _get_json("citibike-status", CITIBIKE_STATUS_URL, CITIBIKE_STATUS_TTL_S)
+    return info, status
+
+
+def citibike_near(info: dict, status: dict, walk, limit: int = 2, max_walk: float = 10) -> list[dict]:
+    """The nearest working docks with live counts. `walk(lat, lon)` gives minutes on foot.
+    -> [{"name": "Roebling St & N 4 St", "walk_min": 2, "bikes": 9, "ebikes": 13, "docks": 2}]"""
+    live = {s["station_id"]: s for s in status.get("data", {}).get("stations", [])}
+    out = []
+    for s in info.get("data", {}).get("stations", []):
+        st = live.get(s["station_id"])
+        if not st or not st.get("is_installed") or not st.get("is_renting"):
+            continue
+        w = walk(s["lat"], s["lon"])
+        if w > max_walk:
+            continue
+        ebikes = int(st.get("num_ebikes_available") or 0)
+        out.append({
+            "_w": w,
+            "name": s.get("name", ""),
+            "walk_min": max(1, round(w)),
+            # Citi Bike counts e-bikes inside num_bikes_available
+            "bikes": max(0, int(st.get("num_bikes_available") or 0) - ebikes),
+            "ebikes": ebikes,
+            "docks": int(st.get("num_docks_available") or 0) if st.get("is_returning") else 0,
+        })
+    out.sort(key=lambda d: d["_w"])
+    return [{k: v for k, v in d.items() if k != "_w"} for d in out[:limit]]

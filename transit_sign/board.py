@@ -119,6 +119,19 @@ def expand_station(st: dict) -> dict:
     return out
 
 
+def headline_route(cfg: dict, stations: list[dict]) -> Optional[str]:
+    """The line for the big "Next train" headline. The config's "headline" wins ("L", or
+    "" / false for none); otherwise the line serving the most of your stations."""
+    lines = [r for st in stations for r in st["routes"]]
+    if "headline" in cfg:
+        choice = cfg["headline"]
+        return choice if choice in lines else None
+    if not lines:
+        return None
+    counts = Counter(lines)
+    return max(dict.fromkeys(lines), key=lambda r: counts[r])  # ties: first one you listed
+
+
 def _direction(st: dict, stop_id: str, later: list[str]) -> str:
     rules = st.get("direction_by_next_stops") or {}
     for d, via in rules.items():
@@ -132,13 +145,14 @@ def _direction(st: dict, stop_id: str, later: list[str]) -> str:
 
 
 def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dict] = None,
-          fetch=None, fetch_alerts=None, fetch_weather=None) -> dict:
+          fetch=None, fetch_alerts=None, fetch_weather=None, fetch_citibike=None) -> dict:
     cfg = cfg or load_config()
     if not cfg:
         return {"configured": False}
     fetch = fetch or feed.fetch
     fetch_alerts = fetch_alerts or extras.fetch_alerts
     fetch_weather = fetch_weather or extras.fetch_weather
+    fetch_citibike = fetch_citibike or extras.fetch_citibike
     home = cfg["home"]
     names = {sid: s["name"] for sid, s in station_db().items()}
     terminals = {**names, **SHORT_NAMES, **cfg.get("terminals", {})}
@@ -146,13 +160,14 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
 
     feeds = sorted({feed.ROUTE_FEEDS[r] for st in stations for r in st["routes"] if r in feed.ROUTE_FEEDS})
     results, errors = {}, []
-    alerts_feed = weather_raw = None
-    with ThreadPoolExecutor(len(feeds) + 2) as ex:
+    alerts_feed = weather_raw = bikes_raw = None
+    with ThreadPoolExecutor(len(feeds) + 3) as ex:
         futs = {f: ex.submit(fetch, f) for f in feeds}
         # Alerts and weather are extras: they load alongside the trains and are simply
         # left off the board if they fail.
         fa = ex.submit(fetch_alerts) if cfg.get("alerts", True) else None
         fw = ex.submit(fetch_weather, home["lat"], home["lon"]) if cfg.get("weather", True) else None
+        fb = ex.submit(fetch_citibike) if cfg.get("citibike", True) else None
         for f, fut in futs.items():
             try:
                 results[f] = fut.result()
@@ -166,7 +181,16 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
             weather_raw = fw.result() if fw else None
         except Exception:  # noqa: BLE001
             weather_raw = None
+        try:
+            bikes_raw = fb.result() if fb else None
+        except Exception:  # noqa: BLE001
+            bikes_raw = None
     now = now or time.time()
+    try:
+        citibike = extras.citibike_near(
+            *bikes_raw, walk=lambda la, lo: walk_minutes(home["lat"], home["lon"], la, lo)) if bikes_raw else []
+    except (KeyError, TypeError, ValueError):
+        citibike = []
     alerts = extras.relevant_alerts(alerts_feed, stations, now) if alerts_feed else []
     try:
         weather = extras.summarize_weather(weather_raw) if weather_raw else None
@@ -211,7 +235,8 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
         # The most serious alert here, naming its lines: "[M] Suspended" while the J still runs.
         here = next((a for a in alerts if len(out) in a["stations"]), None)
         badge = {"routes": [r for r in here["routes"] if r in st["routes"]], "label": here["badge"]} if here else None
-        out.append({"name": st["name"], "walk_min": walk, "directions": dirs, "alert": badge})
+        out.append({"name": st["name"], "walk_min": walk, "routes": st["routes"], "directions": dirs,
+                    "alert": badge})
     stamps = [s for s, _ in results.values() if s]
     return {
         "configured": True,
@@ -224,5 +249,7 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
                    for a in alerts],
         "lines": sorted({r for st in stations for r in st["routes"]}, key=lambda r: (not r.isdigit(), r)),
         "weather": weather,
+        "citibike": citibike,
+        "headline": headline_route(cfg, stations),
         "errors": errors,
     }

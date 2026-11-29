@@ -7,6 +7,8 @@ A home countdown board for New York City subway arrivals, in the style of the am
 - Live arrivals for the stations you choose, from the MTA's public real-time feeds. No API key needed.
 - Shows each train's route bullet, destination and minutes away.
 - Trains that will leave before you could walk to the station are dimmed, and a ticker tells you when to leave for the next one you can catch.
+- A big "next train" line at the top: when to leave for the next train you can still catch on your main line, in each direction, and from which station.
+- Citi Bike: live bikes, e-bikes and free docks at the two docks nearest you.
 - Service alerts for your lines: delays and suspensions get a red label on the station and lead the ticker; planned work follows.
 - Current weather next to the clock, with a heads-up when rain or snow is likely in the next 12 hours.
 - Set up from your phone: type your address and tick the stations you use. No files to edit.
@@ -55,12 +57,12 @@ Each station needs only its `stop_id`, the MTA's 3-character station ID. Its nam
 | `routes` | Only show these lines, e.g. `["Q"]`. |
 | `direction_by_next_stops` | Sort trains by where they go next instead of the MTA's N/S codes. For example `{"S": ["M18", "M19", "M20", "M21", "M22", "M23"]}` puts every train that still has those stops ahead under `S`. This is already built in for the Jamaica line in Brooklyn. |
 
-Top-level options: `"terminals": {"stop_id": "Name"}` renames destinations, and `"alerts": false` or `"weather": false` turns those off. Set `SIGN_CONFIG` to keep the file somewhere else.
+Top-level options, all optional: `"headline": "L"` picks the line for the big "next train" line (`""` turns it off; without it, the line serving the most of your stations is used), `"citibike": false`, `"alerts": false` and `"weather": false` turn those off, and `"terminals": {"stop_id": "Name"}` renames destinations. The setup page sets the headline and Citi Bike for you. Set `SIGN_CONFIG` to keep the file somewhere else.
 
 ## How it works
 - `transit_sign/feed.py` downloads the MTA's GTFS-realtime feeds (every 15 seconds at most) and decodes the few protocol-buffer fields it needs, without extra packages.
 - `transit_sign/board.py` matches trains to your stations, works out each train's direction and destination, and flags the ones you can reach on foot. Where the MTA's direction name is vague ("Outbound"), it shows where the trains are actually going.
-- `transit_sign/extras.py` reads the MTA's service alerts (every 2 minutes) and keeps those in effect now for your lines; notices about particular stations are shown only for yours. Weather comes from [Open-Meteo](https://open-meteo.com), free and without a key, every 10 minutes.
+- `transit_sign/extras.py` reads the MTA's service alerts (every 2 minutes) and keeps those in effect now for your lines; notices about particular stations are shown only for yours. Weather comes from [Open-Meteo](https://open-meteo.com), free and without a key, every 10 minutes. Citi Bike counts come from Citi Bike's public GBFS feed every 3 minutes (the file is about 1 MB, so this keeps data use near 15 GB a month).
 - `transit_sign/app.py` serves the board, the setup page, and address search through NYC's free GeoSearch service.
 - `transit_sign/static/` holds the board (`sign.html`) and the setup page (`setup.html`).
 
@@ -72,7 +74,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-Subway data: MTA real-time feeds, service alerts and the MTA Subway Stations dataset (data.ny.gov). Weather: Open-Meteo.com (CC BY 4.0). This project is not affiliated with or endorsed by the MTA.
+Subway data: MTA real-time feeds, service alerts and the MTA Subway Stations dataset (data.ny.gov). Weather: Open-Meteo.com (CC BY 4.0). Bike share: Citi Bike / Lyft GBFS. This project is not affiliated with or endorsed by the MTA.
 
 ## License
 MIT. See [LICENSE](LICENSE).

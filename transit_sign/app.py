@@ -148,6 +148,9 @@ class HomeIn(BaseModel):
 class ConfigIn(BaseModel):
     home: HomeIn
     stations: list[StationIn] = Field(min_length=1, max_length=8)
+    # Headline line: None = automatic, "" = off, or a line like "L".
+    headline: Optional[str] = Field(default=None, max_length=3)
+    citibike: bool = True
 
 
 UPDATE_REQUEST = board.ROOT / ".update-request"  # watched by transit-sign-update.path on a Pi
@@ -182,9 +185,14 @@ def api_save_config(body: ConfigIn):
     unknown = [s.stop_id for s in body.stations if s.stop_id not in db]
     if unknown:
         raise HTTPException(400, f"Unknown station: {', '.join(unknown)}")
-    cfg = {
-        "home": body.home.model_dump(),
-        "stations": [{k: v for k, v in s.model_dump().items() if v is not None} for s in body.stations],
-    }
+    # Keep settings this page doesn't show (e.g. "alerts": false written by hand).
+    old = board.load_config() or {}
+    cfg = {k: v for k, v in old.items() if k not in ("home", "stations", "headline", "citibike")}
+    cfg["home"] = body.home.model_dump()
+    cfg["stations"] = [{k: v for k, v in s.model_dump().items() if v is not None} for s in body.stations]
+    if body.headline is not None:
+        cfg["headline"] = body.headline
+    if not body.citibike:
+        cfg["citibike"] = False
     board.save_config(cfg)
     return {"ok": True, "config": cfg}

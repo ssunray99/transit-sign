@@ -65,3 +65,15 @@ def test_update_button_leaves_a_request_for_the_pi(client, monkeypatch, tmp_path
 def test_pages_are_never_served_stale(client):
     for path in ("/", "/setup"):
         assert client.get(path).headers["cache-control"] == "no-cache"
+
+
+def test_save_headline_and_citibike_and_keep_other_settings(client):
+    board.save_config({"home": {"label": "X", "lat": 40.7, "lon": -73.9},
+                       "stations": [{"stop_id": "L08"}], "alerts": False})
+    body = {"home": {"label": "X", "lat": 40.7, "lon": -73.9}, "stations": [{"stop_id": "L08"}]}
+    client.post("/api/config", json={**body, "headline": "", "citibike": False})
+    cfg = board.load_config()
+    assert cfg["headline"] == "" and cfg["citibike"] is False and cfg["alerts"] is False
+    client.post("/api/config", json=body)  # automatic headline, Citi Bike on
+    cfg = board.load_config()
+    assert "headline" not in cfg and "citibike" not in cfg and cfg["alerts"] is False

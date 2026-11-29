@@ -100,3 +100,41 @@ def test_board_lists_your_lines_for_good_service():
            "stations": [{"stop_id": "L08"}, {"stop_id": "M16"}]}
     b = board.board(now=NOW, cfg=cfg, fetch=lambda f: parse_feed(b""), fetch_alerts=lambda: {"entity": []})
     assert b["alerts"] == [] and b["lines"] == ["J", "L", "M", "Z"]
+
+
+def test_headline_line_auto_choice_and_off():
+    sts = [board.expand_station({"stop_id": s}) for s in ("L08", "G29", "L10", "M16")]
+    assert board.headline_route({}, sts) == "L"          # serves the most of your stations
+    assert board.headline_route({"headline": "G"}, sts) == "G"
+    assert board.headline_route({"headline": ""}, sts) is None
+    assert board.headline_route({"headline": "Q"}, sts) is None  # not one of your lines
+
+
+def test_citibike_nearest_working_docks():
+    info = {"data": {"stations": [
+        {"station_id": "a", "name": "Near", "lat": 40.7141, "lon": -73.9571},
+        {"station_id": "b", "name": "Broken", "lat": 40.7140, "lon": -73.9570},
+        {"station_id": "c", "name": "Next", "lat": 40.7150, "lon": -73.9580},
+        {"station_id": "d", "name": "Far away", "lat": 40.80, "lon": -73.90},
+    ]}}
+    status = {"data": {"stations": [
+        {"station_id": "a", "num_bikes_available": 12, "num_ebikes_available": 5, "num_docks_available": 3,
+         "is_installed": 1, "is_renting": 1, "is_returning": 1},
+        {"station_id": "b", "num_bikes_available": 9, "num_ebikes_available": 0, "num_docks_available": 9,
+         "is_installed": 1, "is_renting": 0, "is_returning": 1},
+        {"station_id": "c", "num_bikes_available": 0, "num_ebikes_available": 0, "num_docks_available": 20,
+         "is_installed": 1, "is_renting": 1, "is_returning": 0},
+        {"station_id": "d", "num_bikes_available": 5, "num_ebikes_available": 5, "num_docks_available": 5,
+         "is_installed": 1, "is_renting": 1, "is_returning": 1},
+    ]}}
+    near = extras.citibike_near(info, status, walk=lambda la, lo: board.walk_minutes(40.7140, -73.9570, la, lo))
+    assert [d["name"] for d in near] == ["Near", "Next"]  # broken and far-away docks left out
+    assert near[0] | {"walk_min": 0} == {"name": "Near", "walk_min": 0, "bikes": 7, "ebikes": 5, "docks": 3}
+    assert near[1]["docks"] == 0  # not accepting returns
+
+
+def test_board_has_headline_and_citibike_and_survives_citibike_failure():
+    cfg = {"home": {"label": "T", "lat": 40.7140, "lon": -73.9570}, "stations": [{"stop_id": "L08"}]}
+    b = board.board(now=NOW, cfg=cfg, fetch=lambda f: parse_feed(b""))  # Citi Bike offline (conftest)
+    assert b["headline"] == "L" and b["citibike"] == [] and b["errors"] == []
+    assert b["stations"][0]["routes"] == ["L"]
