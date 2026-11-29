@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Turns a Raspberry Pi (written for a Pi 3 on Raspberry Pi OS Lite 64-bit) into a
-# dedicated subway countdown sign. It runs the app locally and shows the board
-# full screen on the attached display at every boot.
+# dedicated subway countdown sign. It runs the app and shows the board full screen
+# on the attached display at every boot. Usually run for you by pi/install.sh.
 #
 # Run from inside the cloned repo:   bash pi/setup.sh
 # Re-running it is safe; it updates everything in place.
@@ -17,14 +17,10 @@ if [ "$RUN_USER" = "root" ]; then
   echo "Run this as your normal user (it uses sudo where needed), not as root." >&2
   exit 1
 fi
-if [ ! -f "${APP_DIR}/config.json" ]; then
-  echo "Note: no config.json yet, so the sign will show the example stations."
-  echo "      Copy config.example.json to config.json and edit it, then restart the sign."
-fi
 
 echo "==> Installing system packages (a few minutes on a Pi 3)"
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends python3-venv python3-pip curl cage fonts-dejavu-core
+sudo apt-get install -y --no-install-recommends python3-venv python3-pip curl git cage fonts-dejavu-core avahi-daemon
 if apt-cache show chromium >/dev/null 2>&1; then
   sudo apt-get install -y --no-install-recommends chromium
 else
@@ -36,27 +32,34 @@ echo "==> Installing the app into ${APP_DIR}/.venv"
 python3 -m venv "${APP_DIR}/.venv"
 "${APP_DIR}/.venv/bin/pip" install --upgrade pip
 "${APP_DIR}/.venv/bin/pip" install -r "${APP_DIR}/requirements.txt"
+chmod +x "${APP_DIR}/pi/update.sh"
 
 # The kiosk user needs the display, GPU and input devices.
 sudo usermod -aG video,render,input,tty "$RUN_USER"
 
-# An older install from the Searcher repo used port 8000 too.
-if systemctl list-unit-files searcher.service >/dev/null 2>&1 && [ -f /etc/systemd/system/searcher.service ]; then
-  echo "==> Turning off the old Searcher service (it used the same port)"
-  sudo systemctl disable --now searcher.service || true
-fi
+# Older installs: the Searcher app used the same port, and an earlier version of this
+# script had a plain nightly restart that the update timer below replaces.
+for old in searcher.service transit-sign-refresh.timer; do
+  if [ -f "/etc/systemd/system/$old" ]; then
+    echo "==> Turning off $old from an earlier install"
+    sudo systemctl disable --now "$old" || true
+    sudo rm -f "/etc/systemd/system/$old" "/etc/systemd/system/${old%.timer}.service"
+  fi
+done
 
 echo "==> Writing the app service"
+# Listens on the home network so the setup page can be opened from your phone.
 sudo tee /etc/systemd/system/transit-sign-app.service >/dev/null <<EOF
 [Unit]
-Description=Transit sign app (serves the board)
+Description=Transit sign app (serves the board and the setup page)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=${RUN_USER}
 WorkingDirectory=${APP_DIR}
-ExecStart=${APP_DIR}/.venv/bin/uvicorn transit_sign.app:app --host 127.0.0.1 --port ${PORT}
+Environment=PORT=${PORT}
+ExecStart=${APP_DIR}/.venv/bin/uvicorn transit_sign.app:app --host 0.0.0.0 --port ${PORT}
 Restart=always
 RestartSec=5
 
@@ -101,21 +104,25 @@ if [ -f "$CMDLINE" ] && ! grep -q "consoleblank=0" "$CMDLINE"; then
   sudo sed -i '1 s/$/ consoleblank=0/' "$CMDLINE"
 fi
 
-echo "==> Restarting Chromium every night at 4am (keeps a 1 GB Pi from slowing down over weeks)"
-sudo tee /etc/systemd/system/transit-sign-refresh.service >/dev/null <<'EOF'
+echo "==> Updating itself every night at 4am"
+sudo tee /etc/systemd/system/transit-sign-update.service >/dev/null <<EOF
 [Unit]
-Description=Restart the transit sign kiosk
+Description=Update the transit sign and restart its browser
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/bin/systemctl restart transit-sign.service
+ExecStart=${APP_DIR}/pi/update.sh
 EOF
-sudo tee /etc/systemd/system/transit-sign-refresh.timer >/dev/null <<'EOF'
+sudo tee /etc/systemd/system/transit-sign-update.timer >/dev/null <<'EOF'
 [Unit]
-Description=Nightly restart of the transit sign kiosk
+Description=Nightly update of the transit sign
 
 [Timer]
 OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=15min
+Persistent=true
 
 [Install]
 WantedBy=timers.target
@@ -123,10 +130,13 @@ EOF
 
 sudo systemctl daemon-reload
 sudo systemctl set-default graphical.target
-sudo systemctl enable transit-sign-app.service transit-sign.service transit-sign-refresh.timer
+sudo systemctl enable transit-sign-app.service transit-sign.service transit-sign-update.timer
 sudo systemctl restart transit-sign-app.service
 
 echo
-echo "Done. Reboot to start the sign:   sudo reboot"
-echo "Check the app:    curl -s http://127.0.0.1:${PORT}/api/arrivals | head -c 300"
-echo "Logs:             journalctl -u transit-sign-app -u transit-sign -f"
+echo "Done. After a reboot the sign starts by itself."
+if [ ! -f "${APP_DIR}/config.json" ]; then
+  echo "It will show a QR code: scan it with your phone to pick your stations,"
+  echo "or open http://$(hostname).local:${PORT}/setup on a phone or computer on the same Wi-Fi."
+fi
+echo "Logs:   journalctl -u transit-sign-app -u transit-sign -f"

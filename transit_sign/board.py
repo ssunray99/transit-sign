@@ -1,22 +1,23 @@
-"""Builds the sign's arrival board from your config file and the live feeds."""
+"""Builds the sign's arrival board from your settings and the live feeds."""
 from __future__ import annotations
 
 import json
-import logging
 import math
 import os
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
 from . import feed
 
-log = logging.getLogger("transit_sign")
 ROOT = Path(__file__).resolve().parent.parent
-HORIZON_MIN = 60          # ignore trains further out than this
-WALK_M_PER_MIN = 80.0     # about 3 mph
-STREET_GRID_FACTOR = 1.25 # straight line -> walking distance on the street grid
+STATIONS_FILE = Path(__file__).resolve().parent / "data" / "stations.json"
+HORIZON_MIN = 60           # ignore trains further out than this
+WALK_M_PER_MIN = 80.0      # about 3 mph
+STREET_GRID_FACTOR = 1.25  # straight line -> walking distance on the street grid
 
 # Official MTA bullet colours: route -> (background, text)
 ROUTE_COLORS = {
@@ -32,36 +33,50 @@ ROUTE_COLORS = {
     "SI": ("#0039A6", "#fff"), "SIR": ("#0039A6", "#fff"),
 }
 
-# Where a trip ends -> the name shown on the sign. Add your own in the config's
-# "terminals"; an unknown terminal falls back to the direction name.
-TERMINALS = {
-    "101": "Van Cortlandt Pk", "142": "South Ferry", "201": "Wakefield", "247": "Flatbush Av",
-    "257": "New Lots Av", "301": "Harlem-148 St", "250": "Utica Av", "401": "Woodlawn",
-    "420": "Bowling Green", "501": "Dyre Av", "601": "Pelham Bay Pk", "640": "Brooklyn Br",
-    "701": "Flushing", "726": "Hudson Yards", "901": "Grand Central", "902": "Times Sq",
-    "L01": "8 Av", "L03": "Union Sq", "L17": "Myrtle-Wyckoff", "L29": "Canarsie",
-    "G22": "Court Sq", "F27": "Church Av", "A42": "Hoyt-Schermerhorn", "G33": "Bedford-Nostrand",
-    "G05": "Jamaica Ctr", "J12": "121 St", "M23": "Broad St", "M22": "Chambers St",
-    "M18": "Delancey-Essex", "M11": "Myrtle-Wyckoff", "M01": "Middle Village",
-    "G08": "Forest Hills", "G21": "Queens Plaza", "D43": "Coney Island", "R01": "Astoria",
-    "Q05": "96 St", "R45": "Bay Ridge", "R27": "Whitehall St",
+# Shorter names for common terminals; every other stop uses the MTA's station name.
+SHORT_NAMES = {
+    "101": "Van Cortlandt Pk", "201": "Wakefield", "247": "Flatbush Av", "250": "Utica Av",
+    "301": "Harlem-148 St", "401": "Woodlawn", "501": "Dyre Av", "601": "Pelham Bay Pk",
+    "640": "Brooklyn Bridge", "701": "Flushing", "726": "Hudson Yards",
+    "L29": "Canarsie", "F27": "Church Av", "A42": "Hoyt-Schermerhorn", "G33": "Bedford-Nostrand",
+    "G05": "Jamaica Ctr", "M01": "Middle Village", "G08": "Forest Hills", "D43": "Coney Island",
+    "R01": "Astoria", "R45": "Bay Ridge", "M11": "Myrtle-Wyckoff", "L17": "Myrtle-Wyckoff",
+    "M18": "Delancey-Essex", "A02": "Inwood", "A65": "Lefferts Blvd", "H11": "Far Rockaway",
+    "D01": "Norwood", "F01": "Jamaica-179 St",
 }
+
+# Direction names in the MTA's list that don't tell you much. For these the sign
+# shows where the trains are actually going instead.
+VAGUE_LABELS = {"", "outbound", "inbound", "northbound", "southbound"}
+LAST_STOP = "last stop"
+
+# Brooklyn stops on the Jamaica line, where J, M and Z trains are sorted by whether they
+# still have a Manhattan stop ahead, not by the MTA's N/S codes.
+JAMAICA_LINE_BROOKLYN = {"M11", "M12", "M13", "M14", "M16"}
+JAMAICA_LINE_MANHATTAN = ["M18", "M19", "M20", "M21", "M22", "M23"]
+
+
+@lru_cache(maxsize=1)
+def station_db() -> dict[str, dict]:
+    return {s["id"]: s for s in json.loads(STATIONS_FILE.read_text())}
 
 
 def config_path() -> Path:
-    p = os.environ.get("SIGN_CONFIG")
-    if p:
-        return Path(p)
-    own = ROOT / "config.json"
-    return own if own.exists() else ROOT / "config.example.json"
+    return Path(os.environ.get("SIGN_CONFIG") or ROOT / "config.json")
 
 
-def load_config() -> dict:
+def load_config() -> Optional[dict]:
     path = config_path()
-    cfg = json.loads(path.read_text())
-    if path.name == "config.example.json":
-        log.warning("Using config.example.json; copy it to config.json and add your stations.")
-    return cfg
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
+
+
+def save_config(cfg: dict) -> None:
+    path = config_path()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg, indent=2) + "\n")
+    tmp.replace(path)  # atomic, so the sign never reads a half-written file
 
 
 def walk_minutes(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -72,14 +87,45 @@ def walk_minutes(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return metres * STREET_GRID_FACTOR / WALK_M_PER_MIN
 
 
+def nearby(lat: float, lon: float, limit: int = 12, max_walk: float = 25) -> list[dict]:
+    """Stations near a point, closest first, for the setup page."""
+    out = []
+    for s in station_db().values():
+        w = walk_minutes(lat, lon, s["lat"], s["lon"])
+        if w <= max_walk:
+            out.append({"stop_id": s["id"], "name": s["name"], "routes": s["routes"],
+                        "walk_min": max(1, round(w)), "borough": s["borough"]})
+    return sorted(out, key=lambda s: s["walk_min"])[:limit]
+
+
+def expand_station(st: dict) -> dict:
+    """Fill in a station from the MTA list, so a config entry can be just {"stop_id": "L08"}.
+    Anything written in the config wins over the list."""
+    base = station_db().get(st["stop_id"], {})
+    directions = {}
+    for d, key in (("N", "n"), ("S", "s")):
+        label = base.get(key, d)
+        if label.lower() != LAST_STOP:
+            directions[d] = label
+    out = {
+        "name": base.get("name", st["stop_id"]),
+        "routes": base.get("routes", []),
+        "lat": base.get("lat"), "lon": base.get("lon"),
+        "directions": directions or {"N": "N", "S": "S"},
+    }
+    if st["stop_id"] in JAMAICA_LINE_BROOKLYN:
+        out["direction_by_next_stops"] = {"S": JAMAICA_LINE_MANHATTAN}
+    out.update(st)
+    return out
+
+
 def _direction(st: dict, stop_id: str, later: list[str]) -> str:
-    """N/S from the platform's stop ID, unless the station says to judge by where the
-    train goes next (useful where the MTA's N/S doesn't match the way you think of it)."""
-    for d, via in st.get("direction_by_next_stops", {}).items():
+    rules = st.get("direction_by_next_stops") or {}
+    for d, via in rules.items():
         if {s[:3] for s in later} & set(via):
             return d
-    if st.get("direction_by_next_stops"):
-        others = [d for d in st["directions"] if d not in st["direction_by_next_stops"]]
+    if rules:
+        others = [d for d in st["directions"] if d not in rules]
         if others:
             return others[0]
     return stop_id[-1]
@@ -88,10 +134,13 @@ def _direction(st: dict, stop_id: str, later: list[str]) -> str:
 def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dict] = None,
           fetch=None) -> dict:
     cfg = cfg or load_config()
+    if not cfg:
+        return {"configured": False}
     fetch = fetch or feed.fetch
     home = cfg["home"]
-    terminals = {**TERMINALS, **cfg.get("terminals", {})}
-    stations = cfg["stations"]
+    names = {sid: s["name"] for sid, s in station_db().items()}
+    terminals = {**names, **SHORT_NAMES, **cfg.get("terminals", {})}
+    stations = [expand_station(st) for st in cfg["stations"]]
 
     feeds = sorted({feed.ROUTE_FEEDS[r] for st in stations for r in st["routes"] if r in feed.ROUTE_FEEDS})
     results, errors = {}, []
@@ -107,12 +156,16 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
 
     out = []
     for st in stations:
-        walk = st.get("walk_min") or max(1, round(walk_minutes(home["lat"], home["lon"], st["lat"], st["lon"])))
+        if st.get("lat") is not None:
+            est = max(1, round(walk_minutes(home["lat"], home["lon"], st["lat"], st["lon"])))
+        else:
+            est = 5
+        walk = st.get("walk_min") or est
         rows: dict[str, list[dict]] = {d: [] for d in st["directions"]}
         seen: set[str] = set()
         for f in sorted({feed.ROUTE_FEEDS.get(r) for r in st["routes"]} - {None}):
             for trip in results.get(f, (0, []))[1]:
-                if trip.route not in st["routes"] or trip.trip_id in seen:
+                if (st["routes"] and trip.route not in st["routes"]) or trip.trip_id in seen:
                     continue
                 for i, (sid, t) in enumerate(trip.stops):
                     if sid[:3] != st["stop_id"]:
@@ -120,26 +173,26 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
                     later = [s for s, _ in trip.stops[i + 1:]]
                     d = _direction(st, sid, later)
                     mins = (t - now) / 60
-                    if d in rows and -0.25 <= mins <= HORIZON_MIN:
-                        last = trip.stops[-1][0][:3]
+                    if d in rows and later and -0.25 <= mins <= HORIZON_MIN:
                         rows[d].append({
                             "route": trip.route,
-                            "to": terminals.get(last, st["directions"][d]) if later else st["directions"][d],
+                            "to": terminals.get(trip.stops[-1][0][:3], st["directions"][d]),
                             "at": t,
                             "min": max(0, int(mins)),
                             "catchable": mins >= walk,
                         })
                         seen.add(trip.trip_id)
                     break
-        out.append({
-            "name": st["name"], "walk_min": walk,
-            "directions": [
-                {"dir": d, "label": label, "trains": sorted(rows[d], key=lambda r: r["at"])[:per_direction]}
-                for d, label in st["directions"].items()
-            ],
-        })
+        dirs = []
+        for d, label in st["directions"].items():
+            trains = sorted(rows[d], key=lambda r: r["at"])
+            if label.lower() in VAGUE_LABELS and trains:
+                label = Counter(t["to"] for t in trains).most_common(1)[0][0]
+            dirs.append({"dir": d, "label": label, "trains": trains[:per_direction]})
+        out.append({"name": st["name"], "walk_min": walk, "directions": dirs})
     stamps = [s for s, _ in results.values() if s]
     return {
+        "configured": True,
         "home": home.get("label", "Departures"),
         "now": int(now),
         "feed_time": min(stamps) if stamps else None,

@@ -1,15 +1,16 @@
-# Transit sign on a Raspberry Pi 3
+# Transit sign on a Raspberry Pi
 
-The Pi runs the app and shows the board full screen on the attached display. It starts by itself whenever it gets power. Newer Pis work too.
+The Pi runs the sign and shows it full screen on the attached display. It starts by itself whenever it gets power and updates itself every night. Written for a Pi 3; newer Pis work too.
 
 ## What you need
 - Raspberry Pi 3 (Model B or B+) with its 5 V / 2.5 A micro-USB power supply. A phone charger often isn't enough and causes random freezes.
 - microSD card, 16 GB or larger
 - A display: any HDMI monitor or TV, a small HDMI screen, or the official Raspberry Pi touch display
 - HDMI cable (the Pi 3 has a full-size HDMI port)
-- Wi-Fi (or an Ethernet cable)
+- Wi-Fi, and a phone on the same Wi-Fi for setup
 
-## 1. Prepare the card (on your computer)
+## 1. Prepare the SD card
+On your computer:
 1. Install **Raspberry Pi Imager** from raspberrypi.com/software.
 2. Choose **Raspberry Pi 3** → **Raspberry Pi OS (other)** → **Raspberry Pi OS Lite (64-bit)**, then your SD card.
 3. When it asks about OS customisation, choose **Edit settings** and set:
@@ -20,49 +21,49 @@ The Pi runs the app and shows the board full screen on the attached display. It 
    - on the **Services** tab, **Enable SSH** with password login
 4. Write the card, put it in the Pi, connect the display, and plug in the power. The first boot takes a few minutes.
 
-## 2. Install the sign (over SSH from your computer)
+## 2. Install
+From your computer's terminal (on Windows, PowerShell), log in to the Pi and paste one line:
 ```bash
 ssh YOUR_USERNAME@transit-sign.local
-sudo apt-get update && sudo apt-get install -y git
-git clone https://github.com/ssunray99/transit-sign.git
-cd transit-sign
-bash pi/setup.sh
+curl -fsSL https://raw.githubusercontent.com/ssunray99/transit-sign/main/pi/install.sh | bash
 ```
-The setup takes about 10–15 minutes on a Pi 3.
+It takes about 15 minutes on a Pi 3. When it's done, the Pi restarts by itself.
 
-## 3. Add your stations
-Either copy a `config.json` you've already made from your computer:
-```bash
-scp config.json YOUR_USERNAME@transit-sign.local:~/transit-sign/config.json
-```
-or make one on the Pi:
-```bash
-cp config.example.json config.json
-nano config.json
-```
-See the main [README](../README.md#set-your-stations) for the fields. Then `sudo reboot`, and the board appears on its own in about a minute.
+## 3. Pick your stations
+After the restart the screen shows **Set me up** with a QR code.
+1. Scan the QR code with your phone's camera. Your phone must be on the same Wi-Fi.
+2. Type your address and press **Find**.
+3. The closest stations are already ticked. Change the ticks and walk times if you like, then press **Save**.
+
+The board appears within 20 seconds. That's it.
+
+To change stations later, open `http://transit-sign.local:8000/setup` on your phone. If that address doesn't open (some Android phones don't support `.local` names), use the number address that was under the QR code, e.g. `http://192.168.1.23:8000/setup`.
 
 ## Day to day
-| To… | Run (over SSH) |
+Nothing. The sign updates itself at about 4am every night and refreshes its browser at the same time.
+
+If you need to look at it over SSH:
+
+| To… | Run |
 |---|---|
-| Update to the latest code | `cd ~/transit-sign && git pull && sudo systemctl restart transit-sign-app transit-sign` |
-| Apply a changed `config.json` | Nothing to do; it's read on every refresh |
 | See what's wrong | `journalctl -u transit-sign-app -u transit-sign -b` |
-| Check the train data | `curl -s http://127.0.0.1:8000/api/arrivals \| head -c 300` |
+| Update right now | `sudo systemctl start transit-sign-update` |
 | Turn the sign off / on | `sudo systemctl stop transit-sign` / `start` |
-| Restart just the screen | `sudo systemctl restart transit-sign` |
+| Start setup again from scratch | `rm ~/transit-sign/config.json` (the QR code comes back within 20 seconds) |
 
-To open `http://transit-sign.local:8000` from another device on your network, first change `--host 127.0.0.1` to `--host 0.0.0.0` in `/etc/systemd/system/transit-sign-app.service`, then run `sudo systemctl daemon-reload && sudo systemctl restart transit-sign-app`. By default the app is reachable only from the Pi itself.
-
-## What the setup script does
+## What the installer does
 - Installs Python, Chromium, and **cage**, a minimal full-screen window system. No desktop is installed, which saves the Pi 3's 1 GB of memory for the browser.
-- Adds two services: `transit-sign-app` (the app) and `transit-sign` (Chromium in kiosk mode on the display). Both restart themselves if they crash.
+- Adds the services `transit-sign-app` (the app, reachable on your home network so your phone can open the setup page) and `transit-sign` (Chromium in kiosk mode on the display). Both restart themselves if they crash.
 - Opens the board with `?lite`, which turns off the glow and dot-grid effects so the Pi 3 can redraw smoothly.
-- Stops the screen from blanking, and restarts the browser every night at 4am so it doesn't slow down over weeks.
+- Stops the screen from blanking, and adds a nightly timer that updates the code and restarts the browser.
+- If an older version from the Searcher repo is installed, turns it off.
+
+The setup page has no password: anyone on your Wi-Fi could change which stations the sign shows. It can't do anything else.
 
 ## Troubleshooting
 - **Black screen or rainbow square:** the power supply is too weak, or the display was plugged in after boot. Use the official supply and reboot with the display connected.
+- **`transit-sign.local` not found when you SSH:** wait a few more minutes after the first boot, or find the Pi's address in your router's device list and use that instead.
+- **The QR code opens a page that won't load:** your phone is on a different network (e.g. mobile data or a guest Wi-Fi). Switch it to the same Wi-Fi as the Pi.
 - **"Loading arrivals…" never goes away:** the Pi has no internet. Check with `ping -c 3 api-endpoint.mta.info`.
-- **Shows Union Square instead of your stations:** `config.json` is missing from `~/transit-sign`.
 - **Wrong resolution:** add `video=HDMI-A-1:1280x720@60` to the end of the line in `/boot/firmware/cmdline.txt` and reboot.
 - **Upside-down touch display:** add `video=DSI-1:800x480@60,rotate=180` to that same line.

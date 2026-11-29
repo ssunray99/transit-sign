@@ -1,63 +1,67 @@
 # Transit sign
 
-A home countdown board for New York City subway arrivals, in the style of the amber LED clocks on MTA platforms. Put it on a spare tablet, an old monitor or a Raspberry Pi by the door.
+A home countdown board for New York City subway arrivals, in the style of the amber LED clocks on MTA platforms. Put it on a Raspberry Pi with a screen by the door, or on a spare tablet or monitor.
+
+![Example board for Union Square](docs/screenshot.png)
 
 - Live arrivals for the stations you choose, from the MTA's public real-time feeds. No API key needed.
 - Shows each train's route bullet, destination and minutes away.
 - Trains that will leave before you could walk to the station are dimmed, and a ticker tells you when to leave for the next one you can catch.
+- Set up from your phone: type your address and tick the stations you use. No files to edit.
 - Full screen, keeps the display awake, and hides the cursor. Fits phones, tablets and TVs.
-- A `?lite` mode for slow hardware such as a Raspberry Pi 3.
 
-![Example board for Union Square](docs/screenshot.png)
+## Raspberry Pi: three steps
+1. **Prepare the SD card** with Raspberry Pi Imager: Raspberry Pi OS Lite (64-bit), with Wi-Fi and SSH turned on. [Details](pi/README.md#1-prepare-the-sd-card).
+2. **Install.** SSH into the Pi and paste:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/ssunray99/transit-sign/main/pi/install.sh | bash
+   ```
+   It takes about 15 minutes on a Pi 3, then the Pi restarts.
+3. **Pick your stations.** The screen shows a QR code. Scan it with your phone, type your address, check the stations and press **Save**. The board appears within 20 seconds.
 
-## Run it
+The sign updates itself every night. To change stations later, open `http://transit-sign.local:8000/setup` on your phone. More in [pi/README.md](pi/README.md).
+
+<img src="docs/setup-phone.png" alt="The setup page on a phone, listing nearby stations with walk times" width="300">
+
+## On any computer
 ```bash
 pip install -r requirements.txt
-cp config.example.json config.json   # then edit it, see below
-uvicorn transit_sign.app:app
-# open http://localhost:8000
+uvicorn transit_sign.app:app --host 0.0.0.0
 ```
-Double-click the board to go full screen. Add `?lite` to the address on slow devices.
+Open `http://localhost:8000` and follow the setup screen, or go straight to `http://localhost:8000/setup`. Double-click the board to go full screen, and add `?lite` to the address on slow devices.
 
-## Set your stations
-`config.json` holds your home location and the stations to show. It is listed in `.gitignore`, so your address never ends up in Git. Start from `config.example.json`:
+## Settings file
+The setup page saves your choices to `config.json`. Git ignores this file, so your address never ends up in a commit. You can also write it by hand:
 
 ```json
 {
   "home": { "label": "Union Square", "lat": 40.7359, "lon": -73.9911 },
   "stations": [
-    {
-      "name": "14 St-Union Sq",
-      "stop_id": "L03",
-      "routes": ["L"],
-      "lat": 40.7348, "lon": -73.9905,
-      "directions": { "N": "8 Av", "S": "Brooklyn" }
-    }
+    { "stop_id": "L03" },
+    { "stop_id": "635" },
+    { "stop_id": "R20", "walk_min": 2 }
   ]
 }
 ```
 
+Each station needs only its `stop_id`, the MTA's 3-character station ID. Its name, lines, location and direction names come from the MTA's station list bundled in `transit_sign/data/stations.json`. Anything you add to a station entry overrides the list:
+
 | Field | Meaning |
 |---|---|
-| `home.label` | Shown at the top of the board. |
-| `home.lat`, `home.lon` | Your location, used to estimate walking time to each station. |
-| `stop_id` | The MTA's 3-character station ID, e.g. `L03`. Look it up in `stops.txt` of the [MTA's subway GTFS data](https://new.mta.info/developers). |
-| `routes` | Lines to show at that station. |
-| `lat`, `lon` | Station entrance, for the walking time. |
-| `directions` | Names for the two directions. `N` and `S` are the MTA's own direction codes; for most lines `N` means uptown or toward the Bronx/Queens. |
-| `walk_min` *(optional)* | Your real walking time in minutes, instead of the estimate. |
-| `direction_by_next_stops` *(optional)* | Sorts trains by where they go next rather than by `N`/`S`. For example `{"S": ["M18", "M19", "M20", "M21", "M22", "M23"]}` puts any train that still has those Manhattan stops ahead of it under `S`, and everything else under the other direction. Useful where the MTA's codes don't match how you think of the platforms. |
-| `terminals` *(optional)* | Extra `{"stop_id": "Name"}` pairs for destinations the sign doesn't name yet. |
+| `walk_min` | Your real walking time in minutes, instead of the estimate. |
+| `directions` | Your own names for the two directions, e.g. `{"N": "Manhattan", "S": "Coney Island"}`. |
+| `routes` | Only show these lines, e.g. `["Q"]`. |
+| `direction_by_next_stops` | Sort trains by where they go next instead of the MTA's N/S codes. For example `{"S": ["M18", "M19", "M20", "M21", "M22", "M23"]}` puts every train that still has those stops ahead under `S`. This is already built in for the Jamaica line in Brooklyn. |
 
-Walking times are estimated from straight-line distance, so set `walk_min` if yours differs.
-
-## Raspberry Pi
-To run it as a stand-alone sign that starts at boot, see [pi/README.md](pi/README.md).
+A top-level `"terminals": {"stop_id": "Name"}` renames destinations. Set `SIGN_CONFIG` to keep the file somewhere else.
 
 ## How it works
 - `transit_sign/feed.py` downloads the MTA's GTFS-realtime feeds (every 15 seconds at most) and decodes the few protocol-buffer fields it needs, without extra packages.
-- `transit_sign/board.py` matches trains to your stations, works out which direction each is going and where it ends, and flags the ones you can reach on foot.
-- `transit_sign/static/sign.html` is the board. It checks for new data every 20 seconds and counts down in between.
+- `transit_sign/board.py` matches trains to your stations, works out each train's direction and destination, and flags the ones you can reach on foot. Where the MTA's direction name is vague ("Outbound"), it shows where the trains are actually going.
+- `transit_sign/app.py` serves the board, the setup page, and address search through NYC's free GeoSearch service.
+- `transit_sign/static/` holds the board (`sign.html`) and the setup page (`setup.html`).
+
+Walking times are estimated from straight-line distance, so change them on the setup page if yours differ.
 
 ## Tests
 ```bash
@@ -65,7 +69,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-Subway data: MTA real-time feeds. This project is not affiliated with or endorsed by the MTA.
+Subway data: MTA real-time feeds and the MTA Subway Stations dataset (data.ny.gov). This project is not affiliated with or endorsed by the MTA.
 
 ## License
 MIT. See [LICENSE](LICENSE).

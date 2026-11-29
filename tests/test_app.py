@@ -1,0 +1,53 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from transit_sign import app as app_mod
+from transit_sign import board, feed
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGN_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setattr(feed, "fetch", lambda f: (0, []))  # no network in tests
+    return TestClient(app_mod.app)
+
+
+def test_first_run_shows_setup_then_board(client, monkeypatch):
+    assert client.get("/api/arrivals").json() == {"configured": False}
+    assert client.get("/").status_code == 200 and client.get("/setup").status_code == 200
+    info = client.get("/api/setup-info").json()
+    assert info["config"] is None and info["urls"][0].endswith("/setup")
+    qr = client.get("/api/setup-qr.svg")
+    assert qr.status_code == 200 and "xmlns=\"http://www.w3.org/2000/svg\"" in qr.text
+
+    monkeypatch.setattr(app_mod, "geocode", lambda q: [
+        {"label": "200 BEDFORD AVENUE, Brooklyn, NY, USA", "short": "200 Bedford Av", "lat": 40.7173, "lon": -73.9569}])
+    home = client.get("/api/geocode", params={"q": "200 bedford ave brooklyn"}).json()[0]
+    near = client.get("/api/nearby", params={"lat": home["lat"], "lon": home["lon"]}).json()
+    picks = [{"stop_id": near[0]["stop_id"]}, {"stop_id": "G29", "walk_min": 7}]
+    r = client.post("/api/config", json={"home": {"label": home["short"], "lat": home["lat"], "lon": home["lon"]},
+                                         "stations": picks})
+    assert r.status_code == 200
+
+    b = client.get("/api/arrivals").json()
+    assert b["configured"] and b["home"] == "200 Bedford Av"
+    assert [s["name"] for s in b["stations"]] == ["Bedford Av", "Metropolitan Av"]
+    assert b["stations"][1]["walk_min"] == 7
+    saved = client.get("/api/setup-info").json()["config"]
+    assert saved["stations"][0]["name"] == "Bedford Av" and saved["stations"][0]["routes"] == ["L"]
+
+
+def test_rejects_unknown_station_and_empty_list(client):
+    home = {"label": "X", "lat": 40.7, "lon": -73.9}
+    assert client.post("/api/config", json={"home": home, "stations": [{"stop_id": "ZZZ"}]}).status_code == 400
+    assert client.post("/api/config", json={"home": home, "stations": []}).status_code == 422
+    assert not board.config_path().exists()
+
+
+@pytest.mark.parametrize("raw, short", [
+    ("200 BEDFORD AVENUE", "200 Bedford Av"),
+    ("350 5TH AVENUE", "350 5th Av"),
+    ("100 EASTERN PARKWAY", "100 Eastern Pkwy"),
+])
+def test_short_label(raw, short):
+    assert app_mod.short_label(raw) == short

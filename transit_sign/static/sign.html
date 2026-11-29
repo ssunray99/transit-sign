@@ -124,6 +124,16 @@
     .ticker { animation: none; padding-left: 0; white-space: normal; }
     .row.now .eta { animation: none; }
   }
+  .station.setup {
+    grid-column: 1 / -1; display: flex; gap: 2.4em; align-items: center; justify-content: center;
+    padding: 2.4em; font-size: 1.15em; text-transform: none;
+  }
+  .station.setup .qr { position: relative; z-index: 1; width: min(42vmin, 22em); height: auto; aspect-ratio: 1; image-rendering: pixelated; border-radius: 6px; background: #fff; }
+  .station.setup h2 { font-size: 2.6em; margin: 0 0 .4em; text-transform: uppercase; text-shadow: 0 0 .35em rgba(255,140,0,.55); }
+  .station.setup p { margin: .3em 0; color: var(--led-dim); }
+  .station.setup .url { color: var(--led); font-size: 1.5em; word-break: break-all; text-transform: lowercase; }
+  .station.setup .small { margin-top: 1.2em; font-size: .9em; }
+  @media (max-width: 640px) { .station.setup { flex-direction: column; text-align: center; } }
   .stale header .clock::after { content: " ●"; color: var(--red); }
   /* ?lite: for slow devices like a Raspberry Pi 3. Drops the full-screen blend and glow,
      which are the expensive parts to repaint. */
@@ -201,11 +211,36 @@ function tickClock() {
   document.body.classList.toggle("stale", Date.now() - lastOk > 120000);
 }
 
+// First run: no stations chosen yet, so show how to set the sign up from a phone.
+let setupShown = false;
+async function showSetup() {
+  if (setupShown) return;
+  setupShown = true;
+  let urls = [];
+  try { urls = (await (await fetch("api/setup-info", { cache: "no-store" })).json()).urls || []; } catch {}
+  $("where").textContent = "Transit sign · Setup";
+  document.title = "Transit sign setup";
+  $("stations").innerHTML = `<section class="station setup">
+    <img class="qr" src="api/setup-qr.svg?${Date.now()}" alt="QR code for the setup page">
+    <div>
+      <h2>Set me up</h2>
+      <p>Scan this code with your phone's camera, or open:</p>
+      ${urls.map(u => `<p class="url">${esc(u.replace(/^http:\/\//, ""))}</p>`).join("")}
+      <p class="small">Your phone must be on the same Wi-Fi as this sign.</p>
+    </div>
+  </section>`;
+  $("ticker").textContent = "Waiting for setup · Enter your address and pick your stations on your phone";
+  lastTicker = "";
+}
+
 async function poll() {
   try {
     const r = await fetch("api/arrivals", { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);
-    data = await r.json();
+    const next = await r.json();
+    if (next.configured === false) { data = null; lastOk = Date.now(); return showSetup(); }
+    setupShown = false;
+    data = next;
     skew = data.now - Date.now() / 1000;
     lastOk = Date.now();
     $("where").textContent = `${data.home} · Departures`;

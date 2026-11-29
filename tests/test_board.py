@@ -35,9 +35,9 @@ def _feed(*trips: bytes) -> bytes:
 
 NOW = 1_000_000
 
-# A made-up home near Bedford Av, with a Marcy Av platform that's judged by where trains go next.
+# A home at Lorimer St station (about 10 min from Bedford Av), with a Marcy Av platform that's judged by where trains go next.
 CFG = {
-    "home": {"label": "Test", "lat": 40.7140, "lon": -73.9570},
+    "home": {"label": "Test", "lat": 40.714063, "lon": -73.950275},
     "stations": [
         {"name": "Bedford Av", "stop_id": "L08", "routes": ["L"], "lat": 40.7172, "lon": -73.9567,
          "directions": {"N": "Manhattan", "S": "Canarsie"}},
@@ -94,3 +94,44 @@ def test_example_config_is_valid():
     cfg = json.loads((Path(__file__).resolve().parent.parent / "config.example.json").read_text())
     b = transit.board(now=NOW, cfg=cfg, fetch=lambda f: parse_feed(_feed()))
     assert len(b["stations"]) == 3 and b["errors"] == []
+
+
+def test_stop_id_alone_is_enough():
+    """Names, lines and directions come from the MTA station list. Vague MTA direction
+    names ("Outbound") are replaced by where the trains are actually going."""
+    cfg = {"home": {"label": "Test", "lat": 40.714063, "lon": -73.950275},
+           "stations": [{"stop_id": "L08"}, {"stop_id": "M16"}]}
+    feeds = {
+        "gtfs-l": _feed(_trip("L3", "L", [("L08S", NOW + 600), ("L29S", NOW + 2000)])),
+        "gtfs-bdfm": _feed(),
+        "gtfs-jz": _feed(
+            # An M heading to Middle Village from Manhattan and a J heading into Manhattan.
+            _trip("M1", "M", [("M16N", NOW + 600), ("M11N", NOW + 900), ("M01N", NOW + 1500)]),
+            _trip("J1", "J", [("M16S", NOW + 700), ("M18S", NOW + 900), ("M23S", NOW + 1500)]),
+        ),
+    }
+    b = transit.board(now=NOW, cfg=cfg, fetch=lambda f: parse_feed(feeds[f]))
+    bedford, marcy = b["stations"]
+    assert bedford["name"] == "Bedford Av"
+    assert [d["label"] for d in bedford["directions"]] == ["Manhattan", "Canarsie"]
+    by_label = {d["label"]: [t["route"] for t in d["trains"]] for d in marcy["directions"]}
+    assert by_label["Manhattan"] == ["J"]
+    assert by_label["Middle Village"] == ["M"]
+
+
+def test_last_stop_direction_is_hidden_and_terminating_trains_skipped():
+    db = transit.station_db()
+    terminal = next(s for s in db.values() if s["s"].lower() == "last stop")
+    full = transit.expand_station({"stop_id": terminal["id"]})
+    assert list(full["directions"]) == ["N"]
+
+
+def test_no_config_means_setup_mode(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGN_CONFIG", str(tmp_path / "config.json"))
+    assert transit.board() == {"configured": False}
+
+
+def test_nearby_finds_closest_first():
+    near = transit.nearby(40.714063, -73.950275)  # Lorimer St station
+    assert near[0]["stop_id"] == "L10"
+    assert {"G29", "L08"} <= {s["stop_id"] for s in near[:4]}
