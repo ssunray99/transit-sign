@@ -164,6 +164,7 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let colors = {}, home = null, existing = null;
+let labelEdited = false;  // typed your own name for the sign during this visit?
 
 function bullet(r) {
   const c = colors[r] || { bg: "#888", fg: "#000" };
@@ -180,14 +181,18 @@ async function api(path, opts) {
 async function pickHome(m) {
   home = { lat: m.lat, lon: m.lon };
   $("namebox").hidden = false;
-  if (!$("label").value || !existing) $("label").value = m.short;
+  // A new address renames the sign, unless you've typed your own name on this visit.
+  if (!labelEdited || !$("label").value.trim()) { $("label").value = m.short; labelEdited = false; }
   document.querySelectorAll(".matches button").forEach(b => b.setAttribute("aria-pressed", b.dataset.i == m.i));
   const near = await api(`/api/nearby?lat=${m.lat}&lon=${m.lon}`);
   renderStations(near);
 }
 
 function renderStations(near) {
-  const prev = existing ? Object.fromEntries(existing.stations.map(s => [s.stop_id, s])) : null;
+  // Keep your saved choices if any of them are near this address; after a move, start
+  // again from the closest stations.
+  let prev = existing ? Object.fromEntries(existing.stations.map(s => [s.stop_id, s])) : null;
+  if (prev && !near.some(s => prev[s.stop_id])) prev = null;
   let auto = near.filter(s => s.walk_min <= 12).slice(0, 4);
   if (!auto.length) auto = near.slice(0, 2);
   const autoIds = new Set(auto.map(s => s.stop_id));
@@ -204,6 +209,8 @@ function renderStations(near) {
   $("savebar").hidden = !near.length;
   $("done").hidden = true;
 }
+
+$("label").addEventListener("input", () => { labelEdited = true; });
 
 $("search").addEventListener("submit", async e => {
   e.preventDefault();
