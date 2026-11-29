@@ -101,7 +101,34 @@ Unit=transit-sign-update.service
 WantedBy=multi-user.target
 EOF
 
+# Raspberry Pi OS updates, security fixes included: every other month (1st of Jan, Mar,
+# May, Jul, Sep, Nov) at about 4:45am, after the sign's own 4am update. If the Pi was
+# off at that time, it runs soon after the next start-up.
+cat > "$UNITS/transit-sign-os-update.service" <<EOF
+[Unit]
+Description=Install Raspberry Pi OS updates, then restart
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash ${APP_DIR}/pi/os-update.sh
+TimeoutStartSec=2h
+EOF
+cat > "$UNITS/transit-sign-os-update.timer" <<'EOF'
+[Unit]
+Description=Install Raspberry Pi OS updates every other month
+
+[Timer]
+OnCalendar=*-01,03,05,07,09,11-01 04:45:00
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
 systemctl daemon-reload
 systemctl enable --quiet transit-sign-app.service transit-sign.service \
-  transit-sign-update.timer transit-sign-update.path
-systemctl start --quiet transit-sign-update.timer transit-sign-update.path || true
+  transit-sign-update.timer transit-sign-update.path transit-sign-os-update.timer
+systemctl start --quiet transit-sign-update.timer transit-sign-update.path transit-sign-os-update.timer || true

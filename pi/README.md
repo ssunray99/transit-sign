@@ -42,6 +42,8 @@ To change stations later, open `http://transit-sign.local:8000/setup` on your ph
 ## Updates
 Automatic. The sign checks for a new version every night at about 4am and a few minutes after every start-up, so unplugging the Pi and plugging it back in also updates it.
 
+**Raspberry Pi OS** (including security fixes) updates itself every other month: on the 1st of January, March, May, July, September and November at about 4:45am. The Pi restarts afterwards, so the sign is dark for a couple of minutes. If the Pi was off then, it catches up shortly after it's next turned on. To run it now over SSH: `sudo systemctl start transit-sign-os-update`.
+
 To update right away from your phone, open the setup page (`http://transit-sign.local:8000/setup`), scroll to **Sign software** and tap **Update now**.
 
 ## If you need to look at it over SSH
@@ -57,6 +59,7 @@ To update right away from your phone, open the setup page (`http://transit-sign.
 - Adds the services `transit-sign-app` (the app, reachable on your home network so your phone can open the setup page) and `transit-sign` (Chromium in kiosk mode on the display). Both restart themselves if they crash.
 - Opens the board with `?lite`, which turns off the glow and dot-grid effects so the Pi 3 can redraw smoothly.
 - Stops the screen from blanking, and sets up updates: nightly, after every start-up, and from the **Update now** button. Each update also refreshes these services, so improvements to the installer reach your sign too.
+- Schedules Raspberry Pi OS updates every other month (`apt-get upgrade`, which never removes your packages and keeps your own copies of changed config files), with a restart afterwards only when something was installed.
 - If an older version from the Searcher repo is installed, turns it off.
 
 The setup page has no password: anyone on your Wi-Fi could change which stations the sign shows. It can't do anything else.
