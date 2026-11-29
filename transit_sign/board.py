@@ -220,7 +220,9 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
         "feed_time": min(stamps) if stamps else None,
         "routes": {r: {"bg": bg, "fg": fg} for r, (bg, fg) in ROUTE_COLORS.items()},
         "stations": out,
-        "alerts": [{k: a[k] for k in ("type", "planned", "routes", "text")} for a in alerts],
+        "alerts": [{k: a[k] for k in ("type", "planned", "routes", "text", "details", "reason", "period", "badge")}
+                   for a in alerts],
+        "lines": sorted({r for st in stations for r in st["routes"]}, key=lambda r: (not r.isdigit(), r)),
         "weather": weather,
         "errors": errors,
     }

@@ -19,17 +19,19 @@ from . import board
 STATIC = Path(__file__).resolve().parent / "static"
 GEOSEARCH = "https://geosearch.planninglabs.nyc/v2/search"  # NYC's free address search, no key
 app = FastAPI(title="Transit sign")
+# Pages are always re-checked, so a phone never shows an old copy after an update.
+NO_CACHE = {"Cache-Control": "no-cache"}
 
 
 @app.get("/")
 @app.get("/sign")
 def sign():
-    return FileResponse(STATIC / "sign.html")
+    return FileResponse(STATIC / "sign.html", headers=NO_CACHE)
 
 
 @app.get("/setup")
 def setup_page():
-    return FileResponse(STATIC / "setup.html")
+    return FileResponse(STATIC / "setup.html", headers=NO_CACHE)
 
 
 @app.get("/api/arrivals")

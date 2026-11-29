@@ -60,3 +60,8 @@ def test_update_button_leaves_a_request_for_the_pi(client, monkeypatch, tmp_path
     assert v["update_pending"] is False and "commit" in v
     assert client.post("/api/update").json() == {"ok": True}
     assert req.exists() and client.get("/api/version").json()["update_pending"] is True
+
+
+def test_pages_are_never_served_stale(client):
+    for path in ("/", "/setup"):
+        assert client.get(path).headers["cache-control"] == "no-cache"

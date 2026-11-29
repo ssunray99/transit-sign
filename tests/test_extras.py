@@ -68,3 +68,35 @@ def test_weather_summary():
                                         "weather_code": [73]})
     assert extras.summarize_weather(snowing)["text"] == "Snow"
     assert extras.summarize_weather(snowing)["outlook"] is None
+
+
+def test_alert_details_period_and_reason():
+    a = _alert("Planned - Suspended", ["M"], "[M] is suspended - Take the [J] and free shuttle buses instead")
+    a["alert"]["description_text"] = {"translation": [{"language": "en", "text": (
+        "[shuttle bus icon] Free M90 shuttle buses make stops between Middle Village and Myrtle Av\n\n"
+        "Transfer at Myrtle-Wyckoff Avs [accessibility icon] .\n"
+        "Note: The app is wrong about this.\n\n"
+        "What's happening?\nStructural maintenance\n\n"
+        "[accessibility icon] This service change affects one or more ADA accessible stations.")}]}
+    a["alert"]["transit_realtime.mercury_alert"]["human_readable_active_period"] = {
+        "translation": [{"language": "en", "text": "Nov 28 - 29, Sat 3:45 AM to Sun 10:00 PM"}]}
+    got = extras.relevant_alerts({"entity": [a]}, STATIONS, NOW)[0]
+    assert got["details"] == ("Free M90 shuttle buses make stops between Middle Village and Myrtle Av. "
+                              "Transfer at Myrtle-Wyckoff Avs.")
+    assert got["reason"] == "Structural maintenance"
+    assert got["period"] == "Nov 28 - 29, Sat 3:45 AM to Sun 10:00 PM"
+    assert got["badge"] == "Suspended"
+
+
+def test_long_details_are_cut_at_a_sentence():
+    long = "First sentence is here. " + "word " * 100
+    assert extras._shorten(long.strip(), 40) == "First sentence is here."
+    # A sentence end too early in the text: cut at a word instead.
+    assert extras._shorten(long.strip(), 60).endswith("word…")
+
+
+def test_board_lists_your_lines_for_good_service():
+    cfg = {"home": {"label": "T", "lat": 40.714, "lon": -73.95},
+           "stations": [{"stop_id": "L08"}, {"stop_id": "M16"}]}
+    b = board.board(now=NOW, cfg=cfg, fetch=lambda f: parse_feed(b""), fetch_alerts=lambda: {"entity": []})
+    assert b["alerts"] == [] and b["lines"] == ["J", "L", "M", "Z"]

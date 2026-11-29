@@ -54,11 +54,52 @@ def fetch_alerts() -> dict:
     return _get_json("alerts", ALERTS_URL, ALERTS_TTL_S)
 
 
-def _text(alert: dict) -> str:
-    for t in alert.get("header_text", {}).get("translation", []):
+def _en(field: dict) -> str:
+    for t in (field or {}).get("translation", []):
         if t.get("language", "en") == "en":
-            return re.sub(r"\s+", " ", t.get("text", "")).strip()
+            return t.get("text", "")
     return ""
+
+
+def _text(alert: dict) -> str:
+    return re.sub(r"\s+", " ", _en(alert.get("header_text"))).strip()
+
+
+DETAILS_MAX = 280
+_ICON = re.compile(r"\[[a-z][a-z ]*icon\]\s*")       # "[shuttle bus icon]" etc.
+_SKIP_LINE = re.compile(r"^(note:|this service change affects|for more|see a map)", re.I)
+
+
+def _shorten(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = cut.rfind(". ")
+    if end > limit * 0.5:
+        return cut[:end + 1]
+    return cut[:cut.rfind(" ")].rstrip(",;:") + "…"
+
+
+def _details(alert: dict) -> tuple[str, str]:
+    """The useful part of the MTA's long description, and the reason ("Why").
+    -> ("Free M90 shuttle buses make stops between …", "Structural maintenance")"""
+    lines, reason, in_reason = [], "", False
+    for raw in _en(alert.get("description_text")).splitlines():
+        line = _ICON.sub("", raw).strip()
+        if not line:
+            continue
+        if line.lower().startswith("what's happening"):
+            in_reason = True
+            continue
+        if in_reason:
+            if not reason:
+                reason = line.rstrip(".")
+            continue
+        if _SKIP_LINE.match(line):
+            continue
+        lines.append(line if line[-1] in ".:!?" else line + ".")
+    details = re.sub(r"\s+([.,;:])", r"\1", re.sub(r"\s+", " ", " ".join(lines))).strip()
+    return _shorten(details, DETAILS_MAX), reason
 
 
 def _active(alert: dict, now: float) -> bool:
@@ -90,8 +131,12 @@ def relevant_alerts(feed: dict, stations: list[dict], now: float, limit: int = 6
             continue
         seen.add(text)
         mine = sorted(routes & {r for i in hits for r in stations[i]["routes"]})
+        ext = a.get("transit_realtime.mercury_alert") or {}
+        details, reason = _details(a)
         out.append({"type": kind, "planned": kind.startswith("Planned"), "routes": mine,
-                    "text": text, "stations": hits, "badge": BADGES.get(kind, "Service change")})
+                    "text": text, "details": details, "reason": reason,
+                    "period": re.sub(r"\s+", " ", _en(ext.get("human_readable_active_period"))).strip(),
+                    "stations": hits, "badge": BADGES.get(kind, "Service change")})
     rank = {k: i for i, k in enumerate(SEVERITY)}
     out.sort(key=lambda x: (x["planned"], rank.get(x["type"], len(SEVERITY))))
     return out[:limit]
