@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 # Your own stations and home location. Never committed.
 config.json
+.update-request

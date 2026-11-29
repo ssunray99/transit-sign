@@ -21,7 +21,7 @@ A home countdown board for New York City subway arrivals, in the style of the am
    It takes about 15 minutes on a Pi 3, then the Pi restarts.
 3. **Pick your stations.** The screen shows a QR code. Scan it with your phone, type your address, check the stations and press **Save**. The board appears within 20 seconds.
 
-The sign updates itself every night. To change stations later, open `http://transit-sign.local:8000/setup` on your phone. More in [pi/README.md](pi/README.md).
+The sign updates itself every night and after every restart, or tap **Update now** on the setup page. To change stations later, open `http://transit-sign.local:8000/setup` on your phone. More in [pi/README.md](pi/README.md).
 
 <img src="docs/setup-phone.png" alt="The setup page on a phone, listing nearby stations with walk times" width="300">
 

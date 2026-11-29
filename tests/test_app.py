@@ -51,3 +51,12 @@ def test_rejects_unknown_station_and_empty_list(client):
 ])
 def test_short_label(raw, short):
     assert app_mod.short_label(raw) == short
+
+
+def test_update_button_leaves_a_request_for_the_pi(client, monkeypatch, tmp_path):
+    req = tmp_path / ".update-request"
+    monkeypatch.setattr(app_mod, "UPDATE_REQUEST", req)
+    v = client.get("/api/version").json()
+    assert v["update_pending"] is False and "commit" in v
+    assert client.post("/api/update").json() == {"ok": True}
+    assert req.exists() and client.get("/api/version").json()["update_pending"] is True

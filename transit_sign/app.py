@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import socket
+import subprocess
 from pathlib import Path
 from typing import Optional
 
@@ -145,6 +146,32 @@ class HomeIn(BaseModel):
 class ConfigIn(BaseModel):
     home: HomeIn
     stations: list[StationIn] = Field(min_length=1, max_length=8)
+
+
+UPDATE_REQUEST = board.ROOT / ".update-request"  # watched by transit-sign-update.path on a Pi
+
+
+def version() -> dict:
+    """The installed version, from git: {"commit": "a3c7cc0", "date": "2026-11-28"}."""
+    try:
+        out = subprocess.run(["git", "-C", str(board.ROOT), "log", "-1", "--format=%h %cs"],
+                             capture_output=True, text=True, timeout=5, check=True).stdout.split()
+        return {"commit": out[0], "date": out[1]}
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return {"commit": None, "date": None}
+
+
+@app.get("/api/version")
+def api_version():
+    return {**version(), "update_pending": UPDATE_REQUEST.exists()}
+
+
+@app.post("/api/update")
+def api_update():
+    """Ask the Pi to fetch the latest version now. The Pi's update service picks this up
+    within seconds, and restarts the sign only if there is something new."""
+    UPDATE_REQUEST.write_text("requested from the setup page\n")
+    return {"ok": True}
 
 
 @app.post("/api/config")

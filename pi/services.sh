@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Writes and enables the sign's systemd services. Run as root, by setup.sh at install
+# time and by update.sh after every update, so changes here reach existing signs.
+#
+#   sudo bash pi/services.sh APP_DIR USER
+set -euo pipefail
+
+APP_DIR="$1"
+RUN_USER="$2"
+PORT="${PORT:-8000}"
+# Pi 3 has 1 GB of RAM: "lite" turns off the glow and dot overlay so Chromium keeps up.
+SIGN_URL="${SIGN_URL:-http://127.0.0.1:${PORT}/?lite}"
+CHROMIUM="$(command -v chromium || command -v chromium-browser || echo /usr/bin/chromium)"
+UNITS="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}"  # overridable for testing
+
+cat > "$UNITS/transit-sign-app.service" <<EOF
+[Unit]
+Description=Transit sign app (serves the board and the setup page)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=${RUN_USER}
+WorkingDirectory=${APP_DIR}
+Environment=PORT=${PORT}
+# Listens on the home network so the setup page can be opened from your phone.
+ExecStart=${APP_DIR}/.venv/bin/uvicorn transit_sign.app:app --host 0.0.0.0 --port ${PORT}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat > "$UNITS/transit-sign.service" <<EOF
+[Unit]
+Description=Transit sign kiosk on the attached display
+After=transit-sign-app.service systemd-user-sessions.service network-online.target
+Wants=transit-sign-app.service network-online.target
+Conflicts=getty@tty1.service
+
+[Service]
+User=${RUN_USER}
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+# Wait (up to 2 min) for the app before opening the page.
+ExecStartPre=/bin/sh -c 'for i in \$\$(seq 60); do curl -sf http://127.0.0.1:${PORT}/ >/dev/null && exit 0; sleep 2; done; exit 0'
+ExecStart=/usr/bin/cage -d -- ${CHROMIUM} --kiosk --incognito --noerrdialogs --disable-infobars \\
+  --no-first-run --disable-session-crashed-bubble --disable-features=Translate \\
+  --check-for-update-interval=31536000 --password-store=basic --ozone-platform=wayland \\
+  "${SIGN_URL}"
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical.target
+EOF
+
+cat > "$UNITS/transit-sign-update.service" <<EOF
+[Unit]
+Description=Update the transit sign
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=${APP_DIR}/pi/update.sh
+EOF
+
+# Nightly, and a few minutes after every start-up: unplugging and replugging the Pi
+# is enough to get the latest version.
+cat > "$UNITS/transit-sign-update.timer" <<'EOF'
+[Unit]
+Description=Update the transit sign nightly and after start-up
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=15min
+OnBootSec=3min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+# The "Update now" button on the setup page creates this file; this starts the update.
+cat > "$UNITS/transit-sign-update.path" <<EOF
+[Unit]
+Description=Start a transit sign update when asked from the setup page
+
+[Path]
+PathExists=${APP_DIR}/.update-request
+Unit=transit-sign-update.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --quiet transit-sign-app.service transit-sign.service \
+  transit-sign-update.timer transit-sign-update.path
+systemctl start --quiet transit-sign-update.timer transit-sign-update.path || true

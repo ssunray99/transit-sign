@@ -101,6 +101,9 @@
   }
   .done h2 { color: var(--green); }
   .done a { color: var(--amber); font-weight: 700; }
+  .software { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .sw-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .sw-row button { padding: 10px 16px; }
   [hidden] { display: none !important; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
@@ -139,6 +142,15 @@
     <p style="margin:0">Your sign will show these stations within 20 seconds. You can come back to this page any time to change them.</p>
     <p style="margin:12px 0 0"><a href="/">Open the board on this device →</a></p>
   </div>
+
+  <section class="software" id="software">
+    <h2>Sign software</h2>
+    <div class="sw-row">
+      <span id="version" class="hint" style="margin:0">Checking version…</span>
+      <button type="button" class="ghost" id="update">Update now</button>
+    </div>
+    <p class="hint" id="update-status" aria-live="polite">The sign also updates itself every night and whenever it's restarted.</p>
+  </section>
 </main>
 
 <div class="savebar" id="savebar" hidden>
@@ -235,6 +247,44 @@ $("save").addEventListener("click", async () => {
     $("save").disabled = false;
   }
 });
+
+// ---- software version and "Update now" ----
+const fmtDate = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+async function showVersion() {
+  try {
+    const v = await api("/api/version");
+    $("version").textContent = v.commit ? `Version ${v.commit} · ${fmtDate(v.date)}` : "Version unknown";
+    return v;
+  } catch { $("version").textContent = "Version unknown"; return {}; }
+}
+
+$("update").addEventListener("click", async () => {
+  const before = (await showVersion()).commit;
+  $("update").disabled = true;
+  $("update-status").textContent = "Checking for updates… If there's a new version, the sign restarts within a couple of minutes.";
+  try { await api("/api/update", { method: "POST" }); }
+  catch (err) { $("update-status").textContent = `Couldn't ask the sign to update (${err.message}).`; $("update").disabled = false; return; }
+  const started = Date.now();
+  const timer = setInterval(async () => {
+    let v = {};
+    try { v = await api("/api/version"); } catch { return; }   // the app restarts while updating
+    if (v.commit && v.commit !== before) {
+      clearInterval(timer);
+      $("version").textContent = `Version ${v.commit} · ${fmtDate(v.date)}`;
+      $("update-status").textContent = "✓ Updated. The sign is restarting with the new version.";
+      $("update").disabled = false;
+    } else if (!v.update_pending && Date.now() - started > 15000) {
+      clearInterval(timer);
+      $("update-status").textContent = "✓ Already up to date.";
+      $("update").disabled = false;
+    } else if (Date.now() - started > 180000) {
+      clearInterval(timer);
+      $("update-status").textContent = "The sign hasn't started the update yet. It will update tonight, or the next time it's restarted.";
+      $("update").disabled = false;
+    }
+  }, 5000);
+});
+showVersion();
 
 (async () => {
   try {

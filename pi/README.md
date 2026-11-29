@@ -39,11 +39,12 @@ The board appears within 20 seconds. That's it.
 
 To change stations later, open `http://transit-sign.local:8000/setup` on your phone. If that address doesn't open (some Android phones don't support `.local` names), use the number address that was under the QR code, e.g. `http://192.168.1.23:8000/setup`.
 
-## Day to day
-Nothing. The sign updates itself at about 4am every night and refreshes its browser at the same time.
+## Updates
+Automatic. The sign checks for a new version every night at about 4am and a few minutes after every start-up, so unplugging the Pi and plugging it back in also updates it.
 
-If you need to look at it over SSH:
+To update right away from your phone, open the setup page (`http://transit-sign.local:8000/setup`), scroll to **Sign software** and tap **Update now**.
 
+## If you need to look at it over SSH
 | To… | Run |
 |---|---|
 | See what's wrong | `journalctl -u transit-sign-app -u transit-sign -b` |
@@ -55,7 +56,7 @@ If you need to look at it over SSH:
 - Installs Python, Chromium, and **cage**, a minimal full-screen window system. No desktop is installed, which saves the Pi 3's 1 GB of memory for the browser.
 - Adds the services `transit-sign-app` (the app, reachable on your home network so your phone can open the setup page) and `transit-sign` (Chromium in kiosk mode on the display). Both restart themselves if they crash.
 - Opens the board with `?lite`, which turns off the glow and dot-grid effects so the Pi 3 can redraw smoothly.
-- Stops the screen from blanking, and adds a nightly timer that updates the code and restarts the browser.
+- Stops the screen from blanking, and sets up updates: nightly, after every start-up, and from the **Update now** button. Each update also refreshes these services, so improvements to the installer reach your sign too.
 - If an older version from the Searcher repo is installed, turns it off.
 
 The setup page has no password: anyone on your Wi-Fi could change which stations the sign shows. It can't do anything else.
