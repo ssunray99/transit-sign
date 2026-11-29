@@ -46,6 +46,11 @@ Automatic, and only versions that passed the tests. If an update ever breaks the
 
 To update right away from your phone, open the setup page (`http://transit-sign.local:8000/setup`), scroll to **Sign software** and tap **Update now**.
 
+## Status and settings backup
+At the bottom of the setup page, tap **More: status and settings backup**:
+- **Status** says whether everything is fine, and otherwise what's wrong in plain words: when train times, alerts, weather and Citi Bike last updated, how the last sign and system updates went, and the Pi's temperature, free SD card space and memory.
+- **Download settings** saves your address, stations and choices to a file on your phone. After replacing the SD card and reinstalling, **Restore settings** puts them all back.
+
 ## If you need to look at it over SSH
 | To… | Run |
 |---|---|

@@ -135,3 +135,32 @@ def test_update_button_request_is_cleared(pi):
     (pi.sign / ".update-request").write_text("x")
     pi.run()
     assert not (pi.sign / ".update-request").exists()
+
+
+@pytest.mark.parametrize("env, result, rebooted", [
+    ({"FAKE_UPDATES": "0"}, "up_to_date", False),
+    ({"FAKE_UPDATES": "7"}, "installed", True),
+    ({"FAKE_UPDATES": "7", "FAKE_FAIL": "1"}, "failed", False),
+    ({"FAKE_OFFLINE": "1"}, "offline", False),
+])
+def test_os_update_records_its_result(tmp_path, env, result, rebooted):
+    (tmp_path / "pi").mkdir()
+    shutil.copy(ROOT / "pi" / "os-update.sh", tmp_path / "pi" / "os-update.sh")
+    log = tmp_path / "log"
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "apt-get").write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  *" -s upgrade"*) i=0; while [ $i -lt "${FAKE_UPDATES:-0}" ]; do echo "Inst p$i"; i=$((i+1)); done ;;\n'
+        '  *" -y upgrade"*) [ -n "$FAKE_FAIL" ] && exit 100 ;;\n'
+        '  *" update"*) [ -n "$FAKE_OFFLINE" ] && exit 100 ;;\n'
+        "esac\nexit 0\n")
+    (bin_ / "systemctl").write_text(f'#!/bin/sh\necho "systemctl $*" >> "{log}"\n')
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    subprocess.run(["bash", str(tmp_path / "pi" / "os-update.sh")], capture_output=True, text=True,
+                   env={**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", **env})
+    st = dict(line.split("=", 1) for line in (tmp_path / ".os-update-status").read_text().splitlines())
+    assert st["result"] == result
+    assert ("systemctl reboot" in (log.read_text() if log.exists() else "")) == rebooted

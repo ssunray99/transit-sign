@@ -5,16 +5,17 @@ import os
 import re
 import socket
 import subprocess
+import time
 from pathlib import Path
 from typing import Literal, Optional
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import board
+from . import board, status
 
 STATIC = Path(__file__).resolve().parent / "static"
 GEOSEARCH = "https://geosearch.planninglabs.nyc/v2/search"  # NYC's free address search, no key
@@ -34,12 +35,19 @@ def setup_page():
     return FileResponse(STATIC / "setup.html", headers=NO_CACHE)
 
 
+LAST_BOARD: Optional[dict] = None  # how the most recent board build went, for the status menu
+
+
 @app.get("/api/arrivals")
 async def arrivals():
+    global LAST_BOARD
     try:
-        return await run_in_threadpool(board.board)
+        b = await run_in_threadpool(board.board)
     except Exception as e:  # noqa: BLE001
+        LAST_BOARD = {"at": int(time.time()), "failed": f"{e.__class__.__name__}: {e}"}
         raise HTTPException(502, f"Couldn't build the board: {e}") from e
+    LAST_BOARD = {"at": int(time.time()), "errors": b.get("errors", [])}
+    return b
 
 
 # ---- setup ------------------------------------------------------------------
@@ -203,5 +211,45 @@ def api_save_config(body: ConfigIn):
             cfg["headline_dir"] = body.headline_dir
     if not body.citibike:
         cfg["citibike"] = False
+    board.save_config(cfg)
+    return {"ok": True, "config": cfg}
+
+
+# ---- status and settings backup (the setup page's "More" menu) ---------------
+
+@app.get("/api/status")
+def api_status():
+    return {**status.collect(LAST_BOARD), "version": version()}
+
+
+@app.get("/api/config/export")
+def api_export_config():
+    cfg = board.load_config()
+    if not cfg:
+        raise HTTPException(404, "Nothing to back up yet: set up your stations first.")
+    return JSONResponse(cfg, headers={
+        "Content-Disposition": 'attachment; filename="transit-sign-settings.json"', **NO_CACHE})
+
+
+class BackupIn(BaseModel):
+    """A settings file from "Download settings". Unknown fields are dropped."""
+    home: HomeIn
+    stations: list[StationIn] = Field(min_length=1, max_length=8)
+    headline: Optional[str] = Field(default=None, max_length=3)
+    headline_dir: Optional[Literal["N", "S"]] = None
+    citibike: Optional[bool] = None
+    alerts: Optional[bool] = None
+    weather: Optional[bool] = None
+    terminals: Optional[dict[str, str]] = Field(default=None, max_length=200)
+
+
+@app.post("/api/config/import")
+def api_import_config(body: BackupIn):
+    db = board.station_db()
+    unknown = [s.stop_id for s in body.stations if s.stop_id not in db]
+    if unknown:
+        raise HTTPException(400, f"This file has stations the sign doesn't know: {', '.join(unknown)}")
+    cfg = body.model_dump(exclude_none=True)
+    cfg["stations"] = [{k: v for k, v in st.items() if v is not None} for st in cfg["stations"]]
     board.save_config(cfg)
     return {"ok": True, "config": cfg}

@@ -118,6 +118,23 @@
   .sw-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .sw-row button { padding: 10px 16px; }
   [hidden] { display: none !important; }
+  /* "More" menu: tucked away at the bottom, collapsed until opened */
+  .more { margin-top: 28px; color: var(--muted); font-size: 15px; }
+  .more summary { cursor: pointer; padding: 8px 0; list-style: none; }
+  .more summary::-webkit-details-marker { display: none; }
+  .more summary::before { content: "▸ "; }
+  .more[open] summary::before { content: "▾ "; }
+  .more-body { padding: 4px 0 8px; }
+  .more h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; margin: 18px 0 8px; color: var(--muted); }
+  .health { margin: 0 0 10px; color: var(--text); }
+  .health.bad { color: var(--red); }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+  .btn {
+    display: inline-block; font-weight: 700; text-decoration: none; cursor: pointer;
+    color: var(--amber); border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 14px;
+  }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
 </head>
@@ -171,6 +188,24 @@
     </div>
     <p class="hint" id="update-status" aria-live="polite">The sign also updates itself every night and whenever it's restarted.</p>
   </section>
+
+  <details class="more" id="more">
+    <summary>More: status and settings backup</summary>
+    <div class="more-body">
+      <h3>Status</h3>
+      <p id="health" class="health" aria-live="polite">Loading…</p>
+      <dl class="kv" id="status-list"></dl>
+
+      <h3>Settings backup</h3>
+      <p class="hint" style="margin:0 0 10px">Saves your address, stations and choices to a file. If you ever replace the SD card, restore it here instead of setting up again.</p>
+      <div class="sw-row" style="justify-content:flex-start">
+        <a class="btn" id="export" href="/api/config/export" download="transit-sign-settings.json">Download settings</a>
+        <label class="btn" for="import-file">Restore settings…</label>
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
+      </div>
+      <p class="hint" id="backup-status" aria-live="polite"></p>
+    </div>
+  </details>
 </main>
 
 <div class="savebar" id="savebar" hidden>
@@ -354,6 +389,76 @@ $("update").addEventListener("click", async () => {
   }, 5000);
 });
 showVersion();
+
+// ---- "More": status and settings backup ----
+function ago(s) {
+  if (s == null) return "not yet";
+  if (s < 90) return `${s} s ago`;
+  if (s < 5400) return `${Math.round(s / 60)} min ago`;
+  if (s < 172800) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+}
+function duration(s) {
+  if (s == null) return "–";
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+}
+function when(iso) {
+  return iso ? new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+}
+function nextOsUpdate() {   // 1st of Jan, Mar, May, Jul, Sep, Nov
+  const d = new Date(); let m = d.getMonth(), y = d.getFullYear();
+  do { m++; if (m > 11) { m = 0; y++; } } while (m % 2 !== 0);
+  return new Date(y, m, 1).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+let statusTimer = null;
+async function loadStatus() {
+  let st;
+  try { st = await api("/api/status"); }
+  catch (err) { $("health").textContent = `Can't reach the sign (${err.message}).`; $("health").className = "health bad"; return; }
+  $("health").className = "health" + (st.problems.length ? " bad" : "");
+  $("health").innerHTML = st.problems.length
+    ? "⚠ " + st.problems.map(esc).join("<br>⚠ ")
+    : "✓ Everything looks fine.";
+  const rows = [];
+  for (const src of st.sources) {
+    const mark = { ok: "✓", stale: "⚠", never: "…", off: "–" }[src.state];
+    rows.push([src.name, src.state === "off" ? "– Turned off" : `${mark} Updated ${ago(src.age_s)}`]);
+  }
+  const v = st.version || {};
+  rows.push(["Sign version", v.commit ? `${v.commit} · ${fmtDate(v.date)}` : "unknown"]);
+  if (st.sign_update) rows.push(["Last sign update", `${when(st.sign_update.at)}: ${st.sign_update.message}`]);
+  rows.push(["System updates", st.os_update ? `${when(st.os_update.at)}: ${st.os_update.message}` : `Not run yet. Next: ${nextOsUpdate()}.`]);
+  const d = st.device;
+  if (d.model) rows.push(["Device", d.model]);
+  if (d.temp_c != null) rows.push(["Temperature", `${d.temp_c} °C`]);
+  if (d.disk_free_gb != null) rows.push(["SD card", `${d.disk_free_gb} GB free of ${d.disk_total_gb} GB`]);
+  if (d.mem_free_mb != null) rows.push(["Memory free", `${d.mem_free_mb} MB`]);
+  rows.push(["Running for", duration(d.uptime_s)]);
+  $("export").hidden = !st.configured;   // nothing to back up before the first Save
+  $("status-list").innerHTML = rows.map(([k, val]) => `<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`).join("");
+}
+$("more").addEventListener("toggle", () => {
+  clearInterval(statusTimer);
+  if ($("more").open) { loadStatus(); statusTimer = setInterval(loadStatus, 10000); }
+});
+
+$("import-file").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  let settings;
+  try { settings = JSON.parse(await file.text()); }
+  catch { $("backup-status").textContent = "That file isn't a settings backup."; return; }
+  try {
+    await api("/api/config/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) });
+    $("backup-status").textContent = "✓ Settings restored. The sign will update within 20 seconds. Reloading this page…";
+    setTimeout(() => location.reload(), 1500);
+  } catch (err) {
+    $("backup-status").textContent = `Couldn't restore: ${err.message}`;
+  }
+});
 
 (async () => {
   try {

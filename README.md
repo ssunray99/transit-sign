@@ -74,10 +74,12 @@ Signs update themselves, so a mistake must never reach them:
 2. Only when everything passes is the `stable` branch moved forward. Signs install `stable`, never `main` directly.
 3. After installing, a sign checks that its pages still answer. If not, it goes back to the version it had, remembers the broken one so it isn't tried again, and carries on.
 
-The setup page's **Sign software** section shows the result of the last check. A copy of this project without the workflow has no `stable` branch, and its signs simply follow `main`.
+The setup page's **Sign software** section shows the result of the last check.
+
+Every package is pinned to an exact version in `requirements.txt`, so a sign installs exactly what the tests ran against. `requirements.in` lists what the sign needs; regenerate the pins with `uv pip compile requirements.in --universal --python-version 3.11 -o requirements.txt`. Each month Dependabot proposes newer versions as a pull request, which runs the tests and changes nothing until it's merged. A copy of this project without the workflow has no `stable` branch, and its signs simply follow `main`.
 
 ```bash
-pip install -r requirements-dev.txt
+pip install -r requirements.txt -r requirements-dev.txt
 pytest
 ```
 

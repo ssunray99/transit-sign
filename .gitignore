@@ -8,3 +8,4 @@ config.json
 # Written on a Pi by pi/update.sh
 .update-status
 .update-bad
+.os-update-status
