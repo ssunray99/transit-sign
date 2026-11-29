@@ -47,6 +47,15 @@ for old in searcher.service transit-sign-refresh.timer; do
   fi
 done
 
+# Raspberry Pi OS with desktop: its login screen would take over the display, so the
+# sign replaces it. Undo with: sudo systemctl enable <name> && sudo systemctl disable transit-sign
+if [ -L /etc/systemd/system/display-manager.service ]; then
+  DM="$(basename "$(readlink -f /etc/systemd/system/display-manager.service)")"
+  echo "==> Turning off the desktop (${DM}) so the sign gets the screen"
+  echo "    To get the desktop back later: sudo systemctl enable ${DM} && sudo systemctl disable transit-sign && sudo reboot"
+  sudo systemctl disable "$DM" || true
+fi
+
 echo "==> Writing the app service"
 # Listens on the home network so the setup page can be opened from your phone.
 sudo tee /etc/systemd/system/transit-sign-app.service >/dev/null <<EOF
