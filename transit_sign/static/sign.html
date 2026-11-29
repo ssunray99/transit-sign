@@ -237,6 +237,7 @@ function renderHero(t) {
       }
     }
     for (const dir of Object.keys(labels)) {
+      if (data.headline_dir && dir !== data.headline_dir) continue;   // e.g. Manhattan-bound only
       const b = best[dir];
       parts.push(b
         ? `<div class="line">${bullet(hr)}<span>to ${esc(b.tr.to)}</span><span class="leave ${b.leaveIn < 1 ? "now" : ""}">${b.leaveIn < 1 ? "Leave now" : `Leave in ${Math.floor(b.leaveIn)} min`}</span><span class="at">${esc(b.st.name)} · ${Math.floor(b.m)} min</span></div>`

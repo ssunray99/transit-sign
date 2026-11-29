@@ -77,3 +77,15 @@ def test_save_headline_and_citibike_and_keep_other_settings(client):
     client.post("/api/config", json=body)  # automatic headline, Citi Bike on
     cfg = board.load_config()
     assert "headline" not in cfg and "citibike" not in cfg and cfg["alerts"] is False
+
+
+def test_headline_one_direction(client):
+    body = {"home": {"label": "X", "lat": 40.7, "lon": -73.9}, "stations": [{"stop_id": "L08"}]}
+    client.post("/api/config", json={**body, "headline": "L", "headline_dir": "N"})
+    cfg = board.load_config()
+    assert cfg["headline"] == "L" and cfg["headline_dir"] == "N"
+    b = client.get("/api/arrivals").json()
+    assert b["headline"] == "L" and b["headline_dir"] == "N"
+    client.post("/api/config", json={**body, "headline": "L"})  # back to both directions
+    assert "headline_dir" not in board.load_config()
+    assert client.post("/api/config", json={**body, "headline": "L", "headline_dir": "X"}).status_code == 422

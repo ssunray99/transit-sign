@@ -57,7 +57,7 @@ Each station needs only its `stop_id`, the MTA's 3-character station ID. Its nam
 | `routes` | Only show these lines, e.g. `["Q"]`. |
 | `direction_by_next_stops` | Sort trains by where they go next instead of the MTA's N/S codes. For example `{"S": ["M18", "M19", "M20", "M21", "M22", "M23"]}` puts every train that still has those stops ahead under `S`. This is already built in for the Jamaica line in Brooklyn. |
 
-Top-level options, all optional: `"headline": "L"` picks the line for the big "next train" line (`""` turns it off; without it, the line serving the most of your stations is used), `"citibike": false`, `"alerts": false` and `"weather": false` turn those off, and `"terminals": {"stop_id": "Name"}` renames destinations. The setup page sets the headline and Citi Bike for you. Set `SIGN_CONFIG` to keep the file somewhere else.
+Top-level options, all optional: `"headline": "L"` picks the line for the big "next train" line, `"headline_dir": "N"` or `"S"` limits it to one direction (`""` for the headline turns it off; without it, the line serving the most of your stations is used), `"citibike": false`, `"alerts": false` and `"weather": false` turn those off, and `"terminals": {"stop_id": "Name"}` renames destinations. The setup page sets the headline and Citi Bike for you. Set `SIGN_CONFIG` to keep the file somewhere else.
 
 ## How it works
 - `transit_sign/feed.py` downloads the MTA's GTFS-realtime feeds (every 15 seconds at most) and decodes the few protocol-buffer fields it needs, without extra packages.

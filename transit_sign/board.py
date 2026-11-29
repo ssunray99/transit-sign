@@ -94,7 +94,8 @@ def nearby(lat: float, lon: float, limit: int = 12, max_walk: float = 25) -> lis
         w = walk_minutes(lat, lon, s["lat"], s["lon"])
         if w <= max_walk:
             out.append({"stop_id": s["id"], "name": s["name"], "routes": s["routes"],
-                        "walk_min": max(1, round(w)), "borough": s["borough"]})
+                        "walk_min": max(1, round(w)), "borough": s["borough"],
+                        "n": s["n"], "s": s["s"]})
     return sorted(out, key=lambda s: s["walk_min"])[:limit]
 
 
@@ -251,5 +252,7 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
         "weather": weather,
         "citibike": citibike,
         "headline": headline_route(cfg, stations),
+        # Only one direction in the headline, e.g. "N" for Manhattan-bound; None = both.
+        "headline_dir": cfg.get("headline_dir") if cfg.get("headline_dir") in ("N", "S") else None,
         "errors": errors,
     }

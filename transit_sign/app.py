@@ -6,7 +6,7 @@ import re
 import socket
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -150,6 +150,7 @@ class ConfigIn(BaseModel):
     stations: list[StationIn] = Field(min_length=1, max_length=8)
     # Headline line: None = automatic, "" = off, or a line like "L".
     headline: Optional[str] = Field(default=None, max_length=3)
+    headline_dir: Optional[Literal["N", "S"]] = None  # one direction only; None = both
     citibike: bool = True
 
 
@@ -187,11 +188,13 @@ def api_save_config(body: ConfigIn):
         raise HTTPException(400, f"Unknown station: {', '.join(unknown)}")
     # Keep settings this page doesn't show (e.g. "alerts": false written by hand).
     old = board.load_config() or {}
-    cfg = {k: v for k, v in old.items() if k not in ("home", "stations", "headline", "citibike")}
+    cfg = {k: v for k, v in old.items() if k not in ("home", "stations", "headline", "headline_dir", "citibike")}
     cfg["home"] = body.home.model_dump()
     cfg["stations"] = [{k: v for k, v in s.model_dump().items() if v is not None} for s in body.stations]
     if body.headline is not None:
         cfg["headline"] = body.headline
+        if body.headline and body.headline_dir:
+            cfg["headline_dir"] = body.headline_dir
     if not body.citibike:
         cfg["citibike"] = False
     board.save_config(cfg)

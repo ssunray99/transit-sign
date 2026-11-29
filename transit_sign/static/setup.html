@@ -208,7 +208,15 @@ async function pickHome(m) {
   renderStations(near);
 }
 
-let nearRoutes = {};  // stop_id -> lines, for the headline choices
+let nearRoutes = {}, nearDirs = {};  // stop_id -> lines / direction names, for the headline choices
+
+// Dropdown value -> what's saved: "auto" -> automatic, "off", "L" -> both ways, "L:N" -> one way.
+function headlineSetting(v) {
+  if (v === "auto") return { headline: null };
+  if (v === "off") return { headline: "" };
+  const [line, dir] = v.split(":");
+  return { headline: line, headline_dir: dir || null };
+}
 
 function headlineChoices() {
   const sel = $("headline"), was = sel.value || sel.dataset.want || "auto";
@@ -217,13 +225,22 @@ function headlineChoices() {
   const lines = [...new Set(all)].sort((a, b) => (isNaN(a) - isNaN(b)) || a.localeCompare(b));
   // Same rule as the sign: the line serving the most of your stations, first listed on a tie.
   const auto = [...new Set(all)].reduce((best, r) => all.filter(x => x === r).length > all.filter(x => x === best).length ? r : best, all[0]);
+  // Direction names come from the first ticked station on that line: "L train to Manhattan".
+  const dirName = (r, d) => {
+    const id = ticked.find(i => (nearRoutes[i] || []).includes(r));
+    const label = id && nearDirs[id] ? nearDirs[id][d] : "";
+    if (!label || /^last stop$/i.test(label)) return null;
+    return /^(outbound|inbound|northbound|southbound)$/i.test(label) ? `${r} train, ${label.toLowerCase()}` : `${r} train to ${label}`;
+  };
   sel.innerHTML = `<option value="auto">Automatic${auto ? ` (${esc(auto)} train)` : ""}</option>` +
-    lines.map(r => `<option value="${esc(r)}">${esc(r)} train</option>`).join("") + `<option value="off">Off</option>`;
+    lines.map(r => `<option value="${esc(r)}">${esc(r)} train, both directions</option>` +
+      ["N", "S"].map(d => { const n = dirName(r, d); return n ? `<option value="${esc(r)}:${d}">${esc(n)}</option>` : ""; }).join("")
+    ).join("") + `<option value="off">Off</option>`;
   sel.value = [...sel.options].some(o => o.value === was) ? was : "auto";
 }
 
 function renderStations(near) {
-  near.forEach(s => nearRoutes[s.stop_id] = s.routes);
+  near.forEach(s => { nearRoutes[s.stop_id] = s.routes; nearDirs[s.stop_id] = { N: s.n, S: s.s }; });
   // Keep your saved choices if any of them are near this address; after a move, start
   // again from the closest stations.
   let prev = existing ? Object.fromEntries(existing.stations.map(s => [s.stop_id, s])) : null;
@@ -282,7 +299,7 @@ $("save").addEventListener("click", async () => {
   try {
     const res = await api("/api/config", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ home: { label: ($("label").value.trim() || "Departures").slice(0, 40), ...home }, stations,
-        headline: $("headline").value === "auto" ? null : $("headline").value === "off" ? "" : $("headline").value,
+        ...headlineSetting($("headline").value),
         citibike: $("citibike").checked }) });
     existing = res.config;
     $("status").textContent = "";
@@ -338,7 +355,8 @@ showVersion();
     colors = info.routes || {};
     if (info.config) {
       existing = info.config;
-      $("headline").dataset.want = !("headline" in existing) ? "auto" : (existing.headline || "off");
+      $("headline").dataset.want = !("headline" in existing) ? "auto"
+        : !existing.headline ? "off" : existing.headline + (existing.headline_dir ? ":" + existing.headline_dir : "");
       $("citibike").checked = existing.citibike !== false;
       const h = existing.home;
       $("label").value = h.label;
