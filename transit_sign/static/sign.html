@@ -20,6 +20,7 @@
     --led-off: #1e1408;
     --red: #ff4a2a;
     --green: #8dff4a;
+    --blue: #7cc8ff;
     --u: clamp(10px, min(1.35vw, 1.75vh), 22px);   /* one "row" unit; everything scales from it */
   }
   * { box-sizing: border-box; }
@@ -60,6 +61,25 @@
   header .where { color: var(--led); text-shadow: 0 0 .35em rgba(255,140,0,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   header .clock { font-size: 1.25em; font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 .35em rgba(255,140,0,.55); }
   header .clock .sec { color: var(--led-dim); }
+  header .where { flex: 0 1 auto; min-width: 0; }
+  header .wx {
+    margin-left: auto; min-width: 0; font-size: .8em; color: var(--led); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 .35em rgba(255,140,0,.45);
+  }
+  header .wx .dim { color: var(--led-dim); text-shadow: none; }
+  header .wx .wet { color: var(--blue); }
+  @media (max-width: 760px) { header .wx .more { display: none; } }
+
+  .station h2 .title { display: flex; align-items: baseline; gap: .6em; min-width: 0; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: .3em; font-size: .72em; color: var(--red);
+    border: 2px solid currentColor; border-radius: 4px; padding: .1em .45em; white-space: nowrap;
+    text-shadow: 0 0 .35em rgba(255,60,30,.5);
+  }
+  .badge .bullet { width: 1.25em; height: 1.25em; font-size: .85em; }
+  .ticker .bullet { display: inline-grid; width: 1.3em; height: 1.3em; font-size: .7em; vertical-align: .15em; margin: 0 .2em; }
+  .ticker .alert { color: var(--red); }
+  .ticker .planned { color: var(--led-dim); }
 
   .stations {
     display: grid;
@@ -145,6 +165,7 @@
 <div class="board" id="board">
   <header>
     <div class="where" id="where">Departures</div>
+    <div class="wx" id="wx"></div>
     <div class="clock" id="clock">--:--</div>
   </header>
   <main class="stations" id="stations" aria-live="polite">
@@ -185,15 +206,22 @@ function render() {
       }).join("") : `<div class="empty">No trains scheduled</div>`;
       return `<div class="dir"><div class="dir-label">To ${esc(d.label)}</div>${rows}</div>`;
     }).join("");
-    return `<section class="station"><h2><span>${esc(st.name)}</span><span class="walk">${st.walk_min} min walk</span></h2>${dirs}</section>`;
+    const badge = st.alert ? `<span class="badge">${st.alert.routes.map(bullet).join("")}${esc(st.alert.label)}</span>` : "";
+    return `<section class="station"><h2><span class="title"><span>${esc(st.name)}</span>${badge}</span><span class="walk">${st.walk_min} min walk</span></h2>${dirs}</section>`;
   }).join("");
 
   // Ticker: when to head out for the next train you can actually catch.
   leave.sort((a, b) => a.leaveIn - b.leaveIn);
-  let msg = leave.slice(0, 5).map(({ st, d, tr, leaveIn }) =>
+  const alerts = data.alerts || [];
+  // "[M] is suspended" -> M bullet is suspended
+  const alertText = a => esc(a.text).replace(/\[([A-Z0-9]{1,3})\]/g, (_, r) => bullet(r));
+  const urgent = alerts.filter(a => !a.planned).map(a => `<span class="alert">Alert:</span> ${alertText(a)}`);
+  const planned = alerts.filter(a => a.planned).map(a => `<span class="planned">Planned work:</span> ${alertText(a)}`);
+  let leaveMsgs = leave.slice(0, alerts.length ? 3 : 5).map(({ st, d, tr, leaveIn }) =>
     `${leaveIn <= 0 ? "<b>Leave now</b>" : `Leave in <b>${leaveIn} min</b>`} for the ${esc(tr.route)} to ${esc(tr.to)} at ${esc(st.name)}`
-  ).join("  ◆  ");
-  if (!msg) msg = "No catchable trains in the next hour";
+  );
+  if (!leaveMsgs.length) leaveMsgs = ["No catchable trains in the next hour"];
+  let msg = [...urgent, ...leaveMsgs, ...planned].join("  ◆  ");
   if (data.errors && data.errors.length) msg += `  ◆  <span class="warn">Feed trouble: ${esc(data.errors.join(", "))}</span>`;
   if (Date.now() - lastOk > 120000) msg = `<span class="warn">Can't reach the MTA. Showing the last known times.</span>  ◆  ` + msg;
   if (msg !== lastTicker) {           // only restart the scroll when the words change
@@ -219,6 +247,7 @@ async function showSetup() {
   let urls = [];
   try { urls = (await (await fetch("api/setup-info", { cache: "no-store" })).json()).urls || []; } catch {}
   $("where").textContent = "Transit sign · Setup";
+  $("wx").innerHTML = "";
   document.title = "Transit sign setup";
   $("stations").innerHTML = `<section class="station setup">
     <img class="qr" src="api/setup-qr.svg?${Date.now()}" alt="QR code for the setup page">
@@ -245,6 +274,13 @@ async function poll() {
     lastOk = Date.now();
     $("where").textContent = `${data.home} · Departures`;
     document.title = `${data.home} Departures`;
+    const w = data.weather;
+    $("wx").innerHTML = w ? [
+      `${w.temp}°`,
+      w.feels != null ? `<span class="dim more">feels ${w.feels}°</span>` : "",
+      w.text ? `<span class="more">${esc(w.text)}</span>` : "",
+      w.outlook ? `<span class="wet">${esc(w.outlook)}</span>` : "",
+    ].filter(Boolean).join(" ") : "";
   } catch (e) {
     if (!data) $("stations").innerHTML = `<div class="station"><div class="empty">Can't load arrivals (${esc(e.message)}). Retrying…</div></div>`;
   }

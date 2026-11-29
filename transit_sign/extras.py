@@ -1,0 +1,159 @@
+"""Service alerts (MTA) and weather (Open-Meteo) for the sign. Both are optional:
+if either source is down the board carries on without it."""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from datetime import datetime
+from typing import Optional
+
+import httpx
+
+ALERTS_URL = "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Fsubway-alerts.json"
+WEATHER_URL = "https://api.open-meteo.com/v1/forecast"  # free, no key
+ALERTS_TTL_S = 120
+WEATHER_TTL_S = 600
+USER_AGENT = "transit-sign/1.0"
+
+# Alert types that are about particular stations: only shown when one of yours is named.
+STATION_SPECIFIC = {"Planned - Stops Skipped", "Station Notice", "Boarding Change", "Planned - Extra Transfer"}
+# Most serious first; anything unlisted goes after these.
+SEVERITY = ["Suspended", "Part Suspended", "Delays", "Expect Delays", "Reduced Service",
+            "Planned - Suspended", "Planned - Part Suspended", "Planned - Reroute",
+            "Planned - Express to Local", "Planned - Stops Skipped"]
+BADGES = {"Suspended": "Suspended", "Planned - Suspended": "Suspended",
+          "Part Suspended": "Part suspended", "Planned - Part Suspended": "Part suspended",
+          "Delays": "Delays", "Expect Delays": "Delays"}
+
+_cache: dict[str, tuple[float, object]] = {}
+_lock = threading.Lock()
+
+
+def _get_json(key: str, url: str, ttl: float, params: Optional[dict] = None):
+    with _lock:
+        hit = _cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    try:
+        r = httpx.get(url, params=params, timeout=10, headers={"User-Agent": USER_AGENT})
+        r.raise_for_status()
+        data = r.json()
+    except Exception:
+        if hit:
+            return hit[1]
+        raise
+    with _lock:
+        _cache[key] = (time.time(), data)
+    return data
+
+
+# ---- alerts -----------------------------------------------------------------
+
+def fetch_alerts() -> dict:
+    return _get_json("alerts", ALERTS_URL, ALERTS_TTL_S)
+
+
+def _text(alert: dict) -> str:
+    for t in alert.get("header_text", {}).get("translation", []):
+        if t.get("language", "en") == "en":
+            return re.sub(r"\s+", " ", t.get("text", "")).strip()
+    return ""
+
+
+def _active(alert: dict, now: float) -> bool:
+    periods = alert.get("active_period") or [{}]
+    return any(p.get("start", 0) <= now <= (p.get("end") or float("inf")) for p in periods)
+
+
+def relevant_alerts(feed: dict, stations: list[dict], now: float, limit: int = 6) -> list[dict]:
+    """Alerts in effect now for your lines. Station-level notices only when they name
+    one of your stations. Each result lists which of your stations it affects."""
+    out, seen = [], set()
+    for ent in feed.get("entity", []):
+        a = ent.get("alert") or {}
+        if not _active(a, now):
+            continue
+        kind = (a.get("transit_realtime.mercury_alert") or {}).get("alert_type", "")
+        ents = a.get("informed_entity", [])
+        routes = {e["route_id"] for e in ents if e.get("route_id")}
+        stops = {e["stop_id"][:3] for e in ents if e.get("stop_id")}
+        hits = []
+        for i, st in enumerate(stations):
+            if not routes & set(st["routes"]):
+                continue
+            if kind in STATION_SPECIFIC and stops and st["stop_id"] not in stops:
+                continue
+            hits.append(i)
+        text = _text(a)
+        if not hits or not text or text in seen:
+            continue
+        seen.add(text)
+        mine = sorted(routes & {r for i in hits for r in stations[i]["routes"]})
+        out.append({"type": kind, "planned": kind.startswith("Planned"), "routes": mine,
+                    "text": text, "stations": hits, "badge": BADGES.get(kind, "Service change")})
+    rank = {k: i for i, k in enumerate(SEVERITY)}
+    out.sort(key=lambda x: (x["planned"], rank.get(x["type"], len(SEVERITY))))
+    return out[:limit]
+
+
+# ---- weather ----------------------------------------------------------------
+
+def fetch_weather(lat: float, lon: float) -> dict:
+    params = {
+        "latitude": round(lat, 3), "longitude": round(lon, 3),
+        "current": "temperature_2m,apparent_temperature,weather_code,is_day",
+        "hourly": "precipitation_probability,weather_code",
+        "temperature_unit": "fahrenheit", "timezone": "America/New_York", "forecast_hours": 12,
+    }
+    return _get_json(f"weather:{params['latitude']},{params['longitude']}", WEATHER_URL, WEATHER_TTL_S, params)
+
+
+def _condition(code: int) -> str:
+    if code == 0:
+        return "Clear"
+    if code in (1, 2):
+        return "Partly cloudy"
+    if code == 3:
+        return "Cloudy"
+    if code in (45, 48):
+        return "Fog"
+    if 51 <= code <= 57:
+        return "Drizzle"
+    if 61 <= code <= 67:
+        return "Rain"
+    if 71 <= code <= 77 or code in (85, 86):
+        return "Snow"
+    if 80 <= code <= 82:
+        return "Showers"
+    if code >= 95:
+        return "Storms"
+    return ""
+
+
+def _is_snow(code: int) -> bool:
+    return 71 <= code <= 77 or code in (85, 86)
+
+
+def summarize_weather(w: dict) -> dict:
+    """-> {"temp": 43, "feels": 36, "text": "Clear", "outlook": "Rain likely by 5 PM"}"""
+    cur = w["current"]
+    code = int(cur.get("weather_code", -1))
+    out = {"temp": round(cur["temperature_2m"]), "text": _condition(code), "outlook": None}
+    feels = round(cur.get("apparent_temperature", cur["temperature_2m"]))
+    if abs(feels - out["temp"]) >= 5:
+        out["feels"] = feels
+    wet_now = code >= 51
+    hours = w.get("hourly", {})
+    now_hour = cur["time"][:13]
+    for t, p, c in zip(hours.get("time", []), hours.get("precipitation_probability", []),
+                       hours.get("weather_code", [])):
+        if t[:13] <= now_hour or p is None or p < 50:
+            continue
+        if wet_now:
+            break  # already raining/snowing: the condition says it
+        what = "Snow" if _is_snow(int(c or 0)) else "Rain"
+        hour = datetime.fromisoformat(t).strftime("%I %p").lstrip("0")
+        out["outlook"] = f"{what} likely by {hour}"
+        break
+    return out

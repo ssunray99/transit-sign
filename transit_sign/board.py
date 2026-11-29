@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
-from . import feed
+from . import extras, feed
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIONS_FILE = Path(__file__).resolve().parent / "data" / "stations.json"
@@ -132,11 +132,13 @@ def _direction(st: dict, stop_id: str, later: list[str]) -> str:
 
 
 def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dict] = None,
-          fetch=None) -> dict:
+          fetch=None, fetch_alerts=None, fetch_weather=None) -> dict:
     cfg = cfg or load_config()
     if not cfg:
         return {"configured": False}
     fetch = fetch or feed.fetch
+    fetch_alerts = fetch_alerts or extras.fetch_alerts
+    fetch_weather = fetch_weather or extras.fetch_weather
     home = cfg["home"]
     names = {sid: s["name"] for sid, s in station_db().items()}
     terminals = {**names, **SHORT_NAMES, **cfg.get("terminals", {})}
@@ -144,15 +146,32 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
 
     feeds = sorted({feed.ROUTE_FEEDS[r] for st in stations for r in st["routes"] if r in feed.ROUTE_FEEDS})
     results, errors = {}, []
-    if feeds:
-        with ThreadPoolExecutor(len(feeds)) as ex:
-            futs = {f: ex.submit(fetch, f) for f in feeds}
-            for f, fut in futs.items():
-                try:
-                    results[f] = fut.result()
-                except Exception as e:  # noqa: BLE001 — one dead feed shouldn't blank the sign
-                    errors.append(f"{f}: {e.__class__.__name__}")
+    alerts_feed = weather_raw = None
+    with ThreadPoolExecutor(len(feeds) + 2) as ex:
+        futs = {f: ex.submit(fetch, f) for f in feeds}
+        # Alerts and weather are extras: they load alongside the trains and are simply
+        # left off the board if they fail.
+        fa = ex.submit(fetch_alerts) if cfg.get("alerts", True) else None
+        fw = ex.submit(fetch_weather, home["lat"], home["lon"]) if cfg.get("weather", True) else None
+        for f, fut in futs.items():
+            try:
+                results[f] = fut.result()
+            except Exception as e:  # noqa: BLE001 — one dead feed shouldn't blank the sign
+                errors.append(f"{f}: {e.__class__.__name__}")
+        try:
+            alerts_feed = fa.result() if fa else None
+        except Exception:  # noqa: BLE001
+            alerts_feed = None
+        try:
+            weather_raw = fw.result() if fw else None
+        except Exception:  # noqa: BLE001
+            weather_raw = None
     now = now or time.time()
+    alerts = extras.relevant_alerts(alerts_feed, stations, now) if alerts_feed else []
+    try:
+        weather = extras.summarize_weather(weather_raw) if weather_raw else None
+    except (KeyError, TypeError, ValueError):
+        weather = None
 
     out = []
     for st in stations:
@@ -189,7 +208,10 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
             if label.lower() in VAGUE_LABELS and trains:
                 label = Counter(t["to"] for t in trains).most_common(1)[0][0]
             dirs.append({"dir": d, "label": label, "trains": trains[:per_direction]})
-        out.append({"name": st["name"], "walk_min": walk, "directions": dirs})
+        # The most serious alert here, naming its lines: "[M] Suspended" while the J still runs.
+        here = next((a for a in alerts if len(out) in a["stations"]), None)
+        badge = {"routes": [r for r in here["routes"] if r in st["routes"]], "label": here["badge"]} if here else None
+        out.append({"name": st["name"], "walk_min": walk, "directions": dirs, "alert": badge})
     stamps = [s for s, _ in results.values() if s]
     return {
         "configured": True,
@@ -198,5 +220,7 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
         "feed_time": min(stamps) if stamps else None,
         "routes": {r: {"bg": bg, "fg": fg} for r, (bg, fg) in ROUTE_COLORS.items()},
         "stations": out,
+        "alerts": [{k: a[k] for k in ("type", "planned", "routes", "text")} for a in alerts],
+        "weather": weather,
         "errors": errors,
     }
