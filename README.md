@@ -80,7 +80,8 @@ Every package is pinned to an exact version in `requirements.txt`, so a sign ins
 
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
-pytest
+pytest -m "not browser"                       # server, board logic and Pi scripts
+python -m playwright install chromium && pytest -m browser   # the pages in a real browser
 ```
 
 Subway data: MTA real-time feeds, service alerts and the MTA Subway Stations dataset (data.ny.gov). Weather: Open-Meteo.com (CC BY 4.0). Bike share: Citi Bike / Lyft GBFS. This project is not affiliated with or endorsed by the MTA.

@@ -1,3 +1,4 @@
 # For running the tests. Regenerate with
 #   uv pip compile requirements-dev.in --universal --python-version 3.11 -c requirements.txt -o requirements-dev.txt
 pytest>=8
+playwright>=1.45  # page tests in a real browser (tests/test_pages.py)

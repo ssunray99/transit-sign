@@ -1,2 +1,3 @@
 [tool.pytest.ini_options]
 pythonpath = ["."]
+markers = ["browser: page tests in a real browser (needs Chromium; see tests/test_pages.py)"]

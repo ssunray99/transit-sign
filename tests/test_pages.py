@@ -1,0 +1,268 @@
+"""The board and setup page in a real browser (Chromium via Playwright), against the
+real app with fake data sources, so results never depend on live MTA data.
+
+Run with:  pytest -m browser
+Needs Chromium for Playwright (`python -m playwright install chromium`), or set
+PLAYWRIGHT_CHROMIUM to a Chromium binary.
+"""
+import json
+import os
+import socket
+import threading
+import time
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+import uvicorn  # noqa: E402
+
+from tests.test_board import _feed, _trip  # noqa: E402
+from transit_sign import app as app_mod  # noqa: E402
+from transit_sign import board, extras, feed  # noqa: E402
+
+pytestmark = pytest.mark.browser
+
+# A home at Lorimer St station; the stations around it.
+HOME = {"label": "Test Home", "lat": 40.714063, "lon": -73.950275}
+STATIONS = [{"stop_id": s} for s in ("L08", "G29", "L10", "M16")]
+
+
+# ---- fake data, relative to now ----------------------------------------------
+
+def fake_feed(name):
+    now = int(time.time())
+    m = lambda mins: now + mins * 60  # noqa: E731
+    feeds = {
+        "gtfs-l": _feed(
+            _trip("L1", "L", [("L08N", m(4)), ("L10N", m(6)), ("L01N", m(20))]),
+            _trip("L2", "L", [("L08N", m(16)), ("L10N", m(18)), ("L01N", m(32))]),
+            _trip("L3", "L", [("L10S", m(5)), ("L29S", m(40))]),
+            _trip("L4", "L", [("L08S", m(14)), ("L10S", m(16)), ("L29S", m(50))]),
+        ),
+        "gtfs-g": _feed(_trip("G1", "G", [("G29N", m(9)), ("G22N", m(20))]),
+                        _trip("G2", "G", [("G29S", m(11)), ("F27S", m(40))])),
+        "gtfs-jz": _feed(_trip("J1", "J", [("M16S", m(13)), ("M18S", m(16)), ("M23S", m(25))]),
+                         _trip("J2", "J", [("M16N", m(15)), ("G05N", m(50))])),
+        "gtfs-bdfm": _feed(),
+    }
+    return feed.parse_feed(feeds[name])
+
+
+def fake_alerts():
+    return {"entity": [{"alert": {
+        "active_period": [{"start": int(time.time()) - 600}],
+        "informed_entity": [{"route_id": "L"}],
+        "header_text": {"translation": [{"language": "en", "text": "[L] trains are delayed in both directions"}]},
+        "description_text": {"translation": [{"language": "en",
+                                              "text": "Allow extra travel time.\n\nWhat's happening?\nSignal problems"}]},
+        "transit_realtime.mercury_alert": {"alert_type": "Delays"},
+    }}]}
+
+
+def fake_weather(lat, lon):
+    return {"current": {"time": "2026-11-30T09:15", "temperature_2m": 44.2, "apparent_temperature": 37.0,
+                        "weather_code": 0},
+            "hourly": {"time": ["2026-11-30T09:00", "2026-11-30T10:00", "2026-11-30T11:00"],
+                       "precipitation_probability": [0, 10, 80], "weather_code": [0, 3, 61]}}
+
+
+def fake_citibike():
+    info = {"data": {"stations": [
+        {"station_id": "a", "name": "Union Av & Grand St", "lat": 40.7130, "lon": -73.9510},
+        {"station_id": "b", "name": "Lorimer St & Metropolitan Av", "lat": 40.7145, "lon": -73.9495},
+    ]}}
+    status = {"data": {"stations": [
+        {"station_id": "a", "num_bikes_available": 12, "num_ebikes_available": 5, "num_docks_available": 3,
+         "is_installed": 1, "is_renting": 1, "is_returning": 1},
+        {"station_id": "b", "num_bikes_available": 4, "num_ebikes_available": 1, "num_docks_available": 9,
+         "is_installed": 1, "is_renting": 1, "is_returning": 1},
+    ]}}
+    return info, status
+
+
+def fake_geocode(q):
+    if "bedford" in q.lower():
+        return [{"label": "200 BEDFORD AVENUE, Brooklyn, NY, USA", "short": "200 Bedford Av",
+                 "lat": 40.7173, "lon": -73.9569}]
+    return [{"label": "LORIMER STREET, Brooklyn, NY, USA", "short": "Lorimer St",
+             "lat": HOME["lat"], "lon": HOME["lon"]}]
+
+
+# ---- the app in the background, and the browser -------------------------------
+
+@pytest.fixture(scope="module")
+def base_url():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app_mod.app, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    t.join(timeout=5)
+
+
+@pytest.fixture(autouse=True)
+def fakes(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGN_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setattr(feed, "fetch", fake_feed)
+    monkeypatch.setattr(extras, "fetch_alerts", fake_alerts)
+    monkeypatch.setattr(extras, "fetch_weather", fake_weather)
+    monkeypatch.setattr(extras, "fetch_citibike", fake_citibike)
+    monkeypatch.setattr(app_mod, "geocode", fake_geocode)
+    monkeypatch.setattr(app_mod, "UPDATE_REQUEST", tmp_path / ".update-request")
+    monkeypatch.setattr(app_mod, "UPDATE_STATUS", tmp_path / ".update-status")
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_api.sync_playwright() as p:
+        path = os.environ.get("PLAYWRIGHT_CHROMIUM")
+        b = p.chromium.launch(**({"executable_path": path} if path else {}))
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def open_page(browser, base_url):
+    """open_page(path, phone=False) -> page; fails the test on any JavaScript error."""
+    pages, errors = [], []
+
+    def _open(path, phone=False, **ctx):
+        size = {"width": 390, "height": 844} if phone else {"width": 1024, "height": 600}
+        context = browser.new_context(viewport=size, is_mobile=phone, accept_downloads=True, **ctx)
+        page = context.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(base_url + path)
+        pages.append(context)
+        return page
+
+    yield _open
+    for c in pages:
+        c.close()
+    assert errors == [], f"JavaScript errors: {errors}"
+
+
+def configure(**extra):
+    board.save_config({"home": HOME, "stations": STATIONS, **extra})
+
+
+def no_sideways_scroll(page):
+    return page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+# ---- the board ---------------------------------------------------------------
+
+def test_first_run_shows_a_scannable_setup_screen(open_page):
+    page = open_page("/?lite")
+    page.wait_for_selector(".station.setup img.qr")
+    page.wait_for_function("document.querySelector('img.qr').naturalWidth > 0")  # the QR image loaded
+    assert page.locator(".station.setup .url").count() >= 1
+    assert page.locator("#hero").is_hidden()
+
+
+def test_board_fits_a_pi_screen_and_shows_everything(open_page):
+    configure(headline="L", headline_dir="N")
+    page = open_page("/?lite")
+    page.wait_for_selector("#next .line")
+    # Everything on one 1024x600 screen, alerts line included (it once overflowed).
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 2")
+    assert page.locator("footer").is_visible()
+    # Headline: only the Manhattan-bound L, with when to leave, not blinking.
+    lines = page.locator("#next .line")
+    assert lines.count() == 1
+    assert "8 AV" in lines.first.inner_text().upper() and "LEAVE" in lines.first.inner_text().upper()
+    assert page.locator("#next .leave").evaluate("e => getComputedStyle(e).animationName") == "none"
+    # Stations, Citi Bike, weather, alert badge and alert text.
+    assert page.locator(".station").count() == 4
+    assert page.locator("#bike .dock").count() == 2
+    assert "44°" in page.locator("#wx").inner_text()
+    assert page.locator(".badge").first.inner_text().upper().endswith("DELAYS")
+    ticker = page.locator("#ticker").inner_text().upper()
+    assert "DELAYED IN BOTH DIRECTIONS" in ticker and "WHY: SIGNAL PROBLEMS" in ticker
+
+
+def test_board_on_a_phone_has_no_sideways_scroll(open_page):
+    configure()
+    page = open_page("/", phone=True)
+    page.wait_for_selector(".station .row")
+    assert no_sideways_scroll(page)
+
+
+# ---- the setup page ----------------------------------------------------------
+
+def test_first_setup_from_a_phone(open_page):
+    page = open_page("/setup", phone=True)
+    page.fill("#q", "Lorimer St, Brooklyn")
+    page.click("#find")
+    page.wait_for_selector("label.station")
+    assert page.input_value("#label") == "Lorimer St"
+    assert page.locator("label.station input[type=checkbox]:checked").count() >= 2
+    assert no_sideways_scroll(page)   # the headline dropdown once widened the page
+    values = page.locator("#headline option").evaluate_all("os => os.map(o => o.value)")
+    assert values[0] == "auto" and "L:N" in values and values[-1] == "off"
+
+    page.select_option("#headline", "auto")   # "Automatic" once failed to save
+    page.click("#save")
+    page.wait_for_selector("#done:not([hidden])")
+    cfg = board.load_config()
+    assert cfg["home"]["label"] == "Lorimer St" and "headline" not in cfg
+
+    page.select_option("#headline", "L:N")
+    page.uncheck("#citibike")
+    page.click("#save")
+    page.wait_for_function("document.getElementById('status').textContent === ''")
+    cfg = board.load_config()
+    assert cfg["headline"] == "L" and cfg["headline_dir"] == "N" and cfg["citibike"] is False
+
+
+def test_moving_to_a_new_address_renames_the_sign(open_page):
+    board.save_config({"home": {**HOME, "label": "Old Name"}, "stations": STATIONS})
+    page = open_page("/setup", phone=True)
+    page.wait_for_selector("label.station")
+    assert page.input_value("#label") == "Old Name"
+    page.fill("#q", "200 Bedford Ave")
+    page.click("#find")
+    page.wait_for_function("document.getElementById('label').value === '200 Bedford Av'")
+    page.click("#save")
+    page.wait_for_selector("#done:not([hidden])")
+    assert board.load_config()["home"]["label"] == "200 Bedford Av"
+
+
+def test_more_menu_status_and_settings_backup(open_page, tmp_path):
+    configure(headline="L")
+    page = open_page("/setup", phone=True)
+    page.wait_for_selector("label.station")
+    assert page.locator("#more").evaluate("d => d.open") is False   # tucked away until opened
+    page.click("#more summary")
+    page.wait_for_function("document.getElementById('status-list').children.length > 0")
+    assert "Sign version" in page.locator("#status-list").inner_text()
+    assert no_sideways_scroll(page)
+
+    with page.expect_download() as dl:
+        page.click("#export")
+    backup = tmp_path / "backup.json"
+    dl.value.save_as(backup)
+    assert json.loads(backup.read_text()) == board.load_config()
+
+    board.config_path().unlink()                 # a fresh SD card
+    page.set_input_files("#import-file", str(backup))
+    page.wait_for_function("document.getElementById('backup-status').textContent.includes('restored')")
+    assert board.load_config() == json.loads(backup.read_text())
+
+
+def test_restore_refuses_a_file_that_is_not_a_backup(open_page, tmp_path):
+    configure()
+    page = open_page("/setup", phone=True)
+    page.wait_for_selector("label.station")
+    page.click("#more summary")
+    bad = tmp_path / "notes.json"
+    bad.write_text("this is not json")
+    page.set_input_files("#import-file", str(bad))
+    page.wait_for_function("document.getElementById('backup-status').textContent.length > 0")
+    assert "isn't a settings backup" in page.locator("#backup-status").inner_text()

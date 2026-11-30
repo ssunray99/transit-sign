@@ -27,14 +27,29 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Tests
-        run: pytest -q
+        run: pytest -q -m "not browser"
       - name: Pi scripts parse
         run: for f in pi/*.sh; do bash -n "$f"; done
       - name: Pi scripts have no errors
         run: shellcheck -S error pi/*.sh
 
+  pages:
+    # The board and setup page in a real browser (tests/test_pages.py).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: |
+          pip install -r requirements.txt -r requirements-dev.txt
+          python -m playwright install --with-deps chromium
+      - name: Page tests
+        run: pytest -q -m browser
+
   release:
-    needs: test
+    needs: [test, pages]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
