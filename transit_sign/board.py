@@ -65,7 +65,20 @@ def config_path() -> Path:
     return Path(os.environ.get("SIGN_CONFIG") or ROOT / "config.json")
 
 
+class SettingsLocked(Exception):
+    """Settings come from the host (SIGN_CONFIG_JSON), so they can't be changed from the sign."""
+
+
+def settings_locked() -> bool:
+    return bool(os.environ.get("SIGN_CONFIG_JSON"))
+
+
 def load_config() -> Optional[dict]:
+    # On a host such as Vercel the files are read-only, so settings come from a
+    # private environment variable holding the same JSON as config.json.
+    env = os.environ.get("SIGN_CONFIG_JSON")
+    if env:
+        return json.loads(env)
     path = config_path()
     if not path.exists():
         return None
@@ -73,6 +86,8 @@ def load_config() -> Optional[dict]:
 
 
 def save_config(cfg: dict) -> None:
+    if settings_locked():
+        raise SettingsLocked()
     path = config_path()
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(cfg, indent=2) + "\n")

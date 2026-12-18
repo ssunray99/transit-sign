@@ -1,3 +1,7 @@
 [tool.pytest.ini_options]
 pythonpath = ["."]
 markers = ["browser: page tests in a real browser (needs Chromium; see tests/test_pages.py)"]
+
+# Hosting on Vercel (optional): where the app is. Settings come from SIGN_CONFIG_JSON there.
+[tool.vercel]
+entrypoint = "transit_sign.app:app"

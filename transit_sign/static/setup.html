@@ -143,6 +143,7 @@
   <header>
     <h1>Set up your sign</h1>
     <p>Enter your address, pick the stations you use, and press Save. The sign updates straight away.</p>
+    <p class="hint" id="locked" hidden>This sign's settings are managed by its host, so changes here can't be saved.</p>
   </header>
 
   <section>
@@ -464,6 +465,7 @@ $("import-file").addEventListener("change", async e => {
   try {
     const info = await api("/api/setup-info");
     colors = info.routes || {};
+    $("locked").hidden = !info.locked;
     if (info.config) {
       existing = info.config;
       $("headline").dataset.want = !("headline" in existing) ? "auto"

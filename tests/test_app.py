@@ -99,3 +99,20 @@ def test_version_reports_last_update_result(client, monkeypatch, tmp_path):
                   "message=Version def5678 didn't work, so the sign went back to abc1234.\n")
     last = client.get("/api/version").json()["last_update"]
     assert last["result"] == "rolled_back" and last["message"].startswith("Version def5678")
+
+
+def test_settings_from_the_host_are_read_only(client, monkeypatch):
+    cfg = {"home": {"label": "Hosted", "lat": 40.7, "lon": -73.9}, "stations": [{"stop_id": "L08"}]}
+    monkeypatch.setenv("SIGN_CONFIG_JSON", __import__("json").dumps(cfg))
+    assert client.get("/api/arrivals").json()["home"] == "Hosted"
+    assert client.get("/api/setup-info").json()["locked"] is True
+    r = client.post("/api/config", json=cfg)
+    assert r.status_code == 409 and "managed by its host" in r.json()["detail"]
+    assert client.post("/api/config/import", json=cfg).status_code == 409
+    assert not board.config_path().exists()
+
+
+def test_update_button_on_a_read_only_host(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(app_mod, "UPDATE_REQUEST", tmp_path / "missing-dir" / ".update-request")
+    r = client.post("/api/update")
+    assert r.status_code == 409 and "updated by its host" in r.json()["detail"]

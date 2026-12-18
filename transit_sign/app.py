@@ -88,7 +88,7 @@ def setup_info(request: Request):
             stations.append({**st, "name": full["name"], "routes": full["routes"]})
         cfg = {**cfg, "stations": stations}
     routes = {r: {"bg": bg, "fg": fg} for r, (bg, fg) in board.ROUTE_COLORS.items()}
-    return {"urls": setup_urls(request), "config": cfg, "routes": routes}
+    return {"urls": setup_urls(request), "config": cfg, "routes": routes, "locked": board.settings_locked()}
 
 
 @app.get("/api/setup-qr.svg")
@@ -162,6 +162,8 @@ class ConfigIn(BaseModel):
     citibike: bool = True
 
 
+LOCKED_MESSAGE = ("This sign's settings are managed by its host (the SIGN_CONFIG_JSON setting), "
+                  "so they can't be changed here.")
 UPDATE_REQUEST = board.ROOT / ".update-request"  # watched by transit-sign-update.path on a Pi
 UPDATE_STATUS = board.ROOT / ".update-status"    # written by pi/update.sh after each run
 
@@ -190,7 +192,10 @@ def api_version():
 def api_update():
     """Ask the Pi to fetch the latest version now. The Pi's update service picks this up
     within seconds, and restarts the sign only if there is something new."""
-    UPDATE_REQUEST.write_text("requested from the setup page\n")
+    try:
+        UPDATE_REQUEST.write_text("requested from the setup page\n")
+    except OSError as e:   # e.g. a read-only host, which deploys updates itself
+        raise HTTPException(409, "This sign is updated by its host, not from here.") from e
     return {"ok": True}
 
 
@@ -211,7 +216,10 @@ def api_save_config(body: ConfigIn):
             cfg["headline_dir"] = body.headline_dir
     if not body.citibike:
         cfg["citibike"] = False
-    board.save_config(cfg)
+    try:
+        board.save_config(cfg)
+    except board.SettingsLocked as e:
+        raise HTTPException(409, LOCKED_MESSAGE) from e
     return {"ok": True, "config": cfg}
 
 
@@ -251,5 +259,8 @@ def api_import_config(body: BackupIn):
         raise HTTPException(400, f"This file has stations the sign doesn't know: {', '.join(unknown)}")
     cfg = body.model_dump(exclude_none=True)
     cfg["stations"] = [{k: v for k, v in st.items() if v is not None} for st in cfg["stations"]]
-    board.save_config(cfg)
+    try:
+        board.save_config(cfg)
+    except board.SettingsLocked as e:
+        raise HTTPException(409, LOCKED_MESSAGE) from e
     return {"ok": True, "config": cfg}
