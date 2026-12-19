@@ -116,3 +116,16 @@ def test_update_button_on_a_read_only_host(client, monkeypatch, tmp_path):
     monkeypatch.setattr(app_mod, "UPDATE_REQUEST", tmp_path / "missing-dir" / ".update-request")
     r = client.post("/api/update")
     assert r.status_code == 409 and "updated by its host" in r.json()["detail"]
+
+
+def test_single_file_entrypoint_loads_like_a_host_does():
+    """Vercel loads the entry file on its own (not as part of a package); the app's
+    relative imports must still work. pyproject.toml points it at index.py."""
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    assert 'entrypoint = "index:app"' in (root / "pyproject.toml").read_text()
+    spec = importlib.util.spec_from_file_location("host_entry", root / "index.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.app is app_mod.app
