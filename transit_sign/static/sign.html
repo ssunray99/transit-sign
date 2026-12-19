@@ -9,14 +9,14 @@
 <title>Departures</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Doto:wght@700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@700;900&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #050403;
     --panel: #0c0906;
     --rule: #2a1a08;
     --led: #ffa21f;        /* the amber of MTA countdown clocks */
-    --led-dim: #8f5c17;
+    --led-dim: #b38438;   /* labels and trains you can't catch: dimmer, but still readable */
     --led-off: #1e1408;
     --red: #ff4a2a;
     --green: #8dff4a;
@@ -47,7 +47,7 @@
   /* LED dot grid laid over everything: makes any glyph read as a matrix of lamps */
   .board::after {
     content: ""; position: fixed; inset: 0; pointer-events: none;
-    background: radial-gradient(circle, transparent 38%, rgba(0,0,0,.62) 62%) 0 0 / 4px 4px;
+    background: radial-gradient(circle, transparent 38%, rgba(0,0,0,.4) 62%) 0 0 / 4px 4px;
     mix-blend-mode: multiply;
   }
 
@@ -103,7 +103,7 @@
   }
   .station h2 .walk { font-size: .85em; color: var(--led-dim); white-space: nowrap; }
   .dir + .dir { margin-top: .7em; padding-top: .6em; border-top: 1px dashed var(--rule); }
-  .dir-label { font-size: .95em; color: var(--led-dim); margin-bottom: .25em; }
+  .dir-label { font-size: 1.05em; color: var(--led-dim); margin-bottom: .25em; }
 
   .row {
     display: grid;
@@ -117,7 +117,7 @@
   .row .eta { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
   .row .eta small { font-size: .62em; margin-left: .2em; }
   .row.miss { color: var(--led-dim); text-shadow: none; }
-  .row.miss .bullet { opacity: .45; }
+  .row.miss .bullet { opacity: .7; }
   .row.now:not(.miss) .eta { animation: blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity: .15; } }
 
@@ -186,6 +186,15 @@
   /* ?lite: for slow devices like a Raspberry Pi 3. Drops the full-screen blend and glow,
      which are the expensive parts to repaint. */
   .lite .board::after { display: none; }
+  /* ?clear (or "style": "clear"): the same board in a solid, crisp typeface: easier to read
+     on laptops and from across a room. */
+  .clear { font-family: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif; font-weight: 600;
+           letter-spacing: .03em; -webkit-font-smoothing: antialiased; }
+  .clear .board::after { display: none; }
+  .clear * { text-shadow: none !important; }
+  .clear .row { font-size: 1.75em; }
+  .clear .row .eta small { font-size: .7em; }
+  .clear .dir-label, .clear .station h2 .walk, .clear .next .at { font-weight: 500; }
   .lite * { text-shadow: none !important; box-shadow: none !important; }
 </style>
 </head>
@@ -207,7 +216,10 @@
 </div>
 <script>
 const POLL_MS = 20000;
-if (new URLSearchParams(location.search).has("lite")) document.body.classList.add("lite");
+const params = new URLSearchParams(location.search);
+if (params.has("lite")) document.body.classList.add("lite");
+const urlClear = params.has("clear");
+if (urlClear) document.body.classList.add("clear");
 const $ = id => document.getElementById(id);
 let data = null, skew = 0, lastOk = 0, lastTicker = "";
 
@@ -350,6 +362,7 @@ async function poll() {
     lastOk = Date.now();
     $("where").textContent = `${data.home} · Departures`;
     document.title = `${data.home} Departures`;
+    document.body.classList.toggle("clear", urlClear || data.style === "clear");
     const w = data.weather;
     $("wx").innerHTML = w ? [
       `${w.temp}°`,

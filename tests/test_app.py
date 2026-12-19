@@ -141,3 +141,14 @@ def test_pyproject_pins_match_requirements():
     pinned = dict(d.split("==") for d in deps)
     locked = dict(m.groups() for m in re.finditer(r"^([a-z0-9-]+)==(\S+)", (root / "requirements.txt").read_text(), re.M))
     assert pinned and all(locked.get(name) == ver for name, ver in pinned.items()), (pinned, locked)
+
+
+def test_clear_lettering_setting(client):
+    body = {"home": {"label": "X", "lat": 40.7, "lon": -73.9}, "stations": [{"stop_id": "L08"}]}
+    assert client.get("/api/arrivals").json() == {"configured": False}
+    client.post("/api/config", json={**body, "style": "clear"})
+    assert board.load_config()["style"] == "clear"
+    assert client.get("/api/arrivals").json()["style"] == "clear"
+    client.post("/api/config", json=body)                      # back to LED dots
+    assert "style" not in board.load_config()
+    assert client.get("/api/arrivals").json()["style"] == "led"

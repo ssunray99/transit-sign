@@ -160,6 +160,7 @@ class ConfigIn(BaseModel):
     headline: Optional[str] = Field(default=None, max_length=3)
     headline_dir: Optional[Literal["N", "S"]] = None  # one direction only; None = both
     citibike: bool = True
+    style: Literal["led", "clear"] = "led"   # lettering: LED dots, or a solid typeface
 
 
 LOCKED_MESSAGE = ("This sign's settings are managed by its host (the SIGN_CONFIG_JSON setting), "
@@ -207,7 +208,7 @@ def api_save_config(body: ConfigIn):
         raise HTTPException(400, f"Unknown station: {', '.join(unknown)}")
     # Keep settings this page doesn't show (e.g. "alerts": false written by hand).
     old = board.load_config() or {}
-    cfg = {k: v for k, v in old.items() if k not in ("home", "stations", "headline", "headline_dir", "citibike")}
+    cfg = {k: v for k, v in old.items() if k not in ("home", "stations", "headline", "headline_dir", "citibike", "style")}
     cfg["home"] = body.home.model_dump()
     cfg["stations"] = [{k: v for k, v in s.model_dump().items() if v is not None} for s in body.stations]
     if body.headline is not None:
@@ -216,6 +217,8 @@ def api_save_config(body: ConfigIn):
             cfg["headline_dir"] = body.headline_dir
     if not body.citibike:
         cfg["citibike"] = False
+    if body.style == "clear":
+        cfg["style"] = "clear"
     try:
         board.save_config(cfg)
     except board.SettingsLocked as e:
@@ -248,6 +251,7 @@ class BackupIn(BaseModel):
     citibike: Optional[bool] = None
     alerts: Optional[bool] = None
     weather: Optional[bool] = None
+    style: Optional[Literal["led", "clear"]] = None
     terminals: Optional[dict[str, str]] = Field(default=None, max_length=200)
 
 
