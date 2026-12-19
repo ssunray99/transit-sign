@@ -129,3 +129,15 @@ def test_single_file_entrypoint_loads_like_a_host_does():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert mod.app is app_mod.app
+
+
+def test_pyproject_pins_match_requirements():
+    """Hosts like Vercel install from pyproject.toml, the Pi from requirements.txt: same versions."""
+    import re
+    import tomllib
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    deps = tomllib.loads((root / "pyproject.toml").read_text())["project"]["dependencies"]
+    pinned = dict(d.split("==") for d in deps)
+    locked = dict(m.groups() for m in re.finditer(r"^([a-z0-9-]+)==(\S+)", (root / "requirements.txt").read_text(), re.M))
+    assert pinned and all(locked.get(name) == ver for name, ver in pinned.items()), (pinned, locked)

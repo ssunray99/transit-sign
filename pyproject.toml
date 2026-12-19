@@ -1,3 +1,16 @@
+# The sign's own packages, at the same exact versions as requirements.txt (a test checks
+# they match). Hosts such as Vercel install from here; the Pi uses requirements.txt.
+[project]
+name = "transit-sign"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi==0.165.0",
+    "httpx==0.29.0",
+    "segno==1.6.6",
+    "uvicorn==0.55.0",
+]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 markers = ["browser: page tests in a real browser (needs Chromium; see tests/test_pages.py)"]
