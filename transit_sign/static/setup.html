@@ -181,6 +181,7 @@
       <p class="hint" style="margin:4px 0 12px">Shows when to leave for the next train you can catch, in each direction.</p>
       <label class="check"><input type="checkbox" id="citibike" checked> Citi Bike: bikes and docks nearest you</label>
       <label class="check"><input type="checkbox" id="clear"> Clear lettering: a solid typeface instead of LED dots, easier to read from a distance</label>
+      <label class="check"><input type="checkbox" id="classic"> Classic look: the sign's original design, instead of platform-style station signs</label>
     </div>
     <div class="extras" id="buses">
       <h2 style="margin-top:22px"><span class="num">4</span> Buses (optional)</h2>
@@ -457,7 +458,8 @@ $("save").addEventListener("click", async () => {
     const res = await api("/api/config", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ home: { label: ($("label").value.trim() || "Departures").slice(0, 40), ...home }, stations,
         ...headlineSetting($("headline").value),
-        citibike: $("citibike").checked, style: $("clear").checked ? "clear" : "led", buses: busSetting() }) });
+        citibike: $("citibike").checked, style: $("clear").checked ? "clear" : "led",
+        look: $("classic").checked ? "classic" : "platform", buses: busSetting() }) });
     existing = res.config;
     $("bus-key").value = "";
     showSavedBuses(res.config.buses);
@@ -597,6 +599,7 @@ $("import-file").addEventListener("change", async e => {
         : !existing.headline ? "off" : existing.headline + (existing.headline_dir ? ":" + existing.headline_dir : "");
       $("citibike").checked = existing.citibike !== false;
       $("clear").checked = existing.style === "clear";
+      $("classic").checked = existing.look === "classic";
       showSavedBuses(existing.buses);
       const h = existing.home;
       $("label").value = h.label;

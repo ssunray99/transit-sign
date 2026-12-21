@@ -190,6 +190,7 @@ class ConfigIn(BaseModel):
     headline_dir: Optional[Literal["N", "S"]] = None  # one direction only; None = both
     citibike: bool = True
     style: Literal["led", "clear"] = "led"   # lettering: LED dots, or a solid typeface
+    look: Literal["platform", "classic"] = "platform"   # platform-sign design, or the original one
     buses: Optional[BusesIn] = None          # None: leave the saved bus settings as they are
 
 
@@ -261,7 +262,7 @@ def api_save_config(body: ConfigIn):
         raise HTTPException(400, f"Unknown station: {', '.join(unknown)}")
     # Keep settings this page doesn't show (e.g. "alerts": false written by hand).
     old = board.load_config() or {}
-    cfg = {k: v for k, v in old.items() if k not in ("home", "stations", "headline", "headline_dir", "citibike", "style")}
+    cfg = {k: v for k, v in old.items() if k not in ("home", "stations", "headline", "headline_dir", "citibike", "style", "look")}
     cfg["home"] = body.home.model_dump()
     cfg["stations"] = [{k: v for k, v in s.model_dump().items() if v is not None} for s in body.stations]
     if body.headline is not None:
@@ -272,6 +273,8 @@ def api_save_config(body: ConfigIn):
         cfg["citibike"] = False
     if body.style == "clear":
         cfg["style"] = "clear"
+    if body.look == "classic":
+        cfg["look"] = "classic"
     if body.buses is not None:
         saved_key = (old.get("buses") or {}).get("key", "")
         key = saved_key if body.buses.key is None else body.buses.key.strip()
@@ -313,6 +316,7 @@ class BackupIn(BaseModel):
     alerts: Optional[bool] = None
     weather: Optional[bool] = None
     style: Optional[Literal["led", "clear"]] = None
+    look: Optional[Literal["platform", "classic"]] = None
     terminals: Optional[dict[str, str]] = Field(default=None, max_length=200)
     buses: Optional[BusesIn] = None
 

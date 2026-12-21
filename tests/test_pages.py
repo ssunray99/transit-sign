@@ -510,3 +510,28 @@ def test_buses_are_set_up_on_the_setup_page_but_not_shown_on_the_board(open_page
     board_page = open_page("/")
     board_page.wait_for_selector(".station")
     assert "Q59" not in board_page.text_content("body")
+
+
+def test_classic_look_keeps_three_trains(open_page):
+    configure(headline="L", headline_dir="N", look="classic")
+    page = open_page("/?lite")
+    page.wait_for_selector("body.classic .station .row")
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 2")
+    lorimer = page.locator(".station", has_text="Lorimer St")
+    assert lorimer.locator(".dir").first.locator(".row").count() == 3
+    assert lorimer.locator(".row .eta").first.inner_text().upper().endswith("MIN")
+    assert lorimer.locator("h2 .lines").is_hidden()
+
+
+def test_setup_page_switches_the_look(open_page):
+    configure()
+    page = open_page("/setup", phone=True)
+    page.wait_for_selector("#stations label.station")
+    page.check("#classic")
+    page.click("#save")
+    page.wait_for_selector("#done:not([hidden])")
+    assert board.load_config()["look"] == "classic"
+    page.uncheck("#classic")
+    page.click("#save")
+    page.wait_for_function("document.getElementById('status').textContent === ''")
+    assert "look" not in board.load_config()

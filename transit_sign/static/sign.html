@@ -235,6 +235,31 @@
   .clear .row .eta small { font-size: .7em; }
   .clear .dir-label, .clear .station h2 .walk, .clear .next .at { font-weight: 500; }
   .lite * { text-shadow: none !important; box-shadow: none !important; }
+
+  /* Platform look (the default) shows minutes under a "Min" heading; classic says "MIN". */
+  .row .eta .unit { display: none; }
+  /* ?classic (or "look": "classic"): the sign's original design. Only how it looks changes:
+     which trains are listed, and how many, is the same in both. */
+  .classic .station {
+    background: var(--panel); border: 2px solid var(--rule); border-radius: 6px;
+    padding: .8em 1em 1em; box-shadow: inset 0 0 2.5em rgba(0,0,0,.9); overflow: visible;
+  }
+  .classic .station h2 {
+    margin: 0 0 .6em; padding: 0; background: none; color: inherit;
+    font: inherit; font-size: 1.35em; letter-spacing: inherit; text-transform: inherit;
+    text-shadow: inherit; -webkit-font-smoothing: inherit; align-items: baseline;
+  }
+  .classic .station h2 .lines, .classic .dir-label span + span { display: none; }
+  .classic .station h2 .walk { font: inherit; font-size: .85em; color: var(--led-dim); }
+  .classic .station h2 .badge { font: inherit; font-size: .72em; text-transform: inherit; letter-spacing: inherit; }
+  .classic .dir { padding: 0; }
+  .classic .dir + .dir { margin-top: .7em; padding-top: .6em; border-top: 1px dashed var(--rule); }
+  .classic .dir-label { display: block; font-size: .95em; line-height: normal; margin-bottom: .25em; }
+  .classic .row { grid-template-columns: 1.6em 2.1em 1fr auto; gap: .55em; font-size: 1.6em; line-height: 1.55; }
+  .classic .row + .row { border-top: 0; }
+  .classic .row .eta { min-width: 0; }
+  .classic .row .eta .unit { display: inline; }
+  .classic.clear .row { font-size: 1.75em; }
 </style>
 </head>
 <body>
@@ -258,7 +283,7 @@
 const POLL_MS = 20000;
 const params = new URLSearchParams(location.search);
 if (params.has("lite")) document.body.classList.add("lite");
-const urlClear = params.has("clear");
+const urlClear = params.has("clear"), urlClassic = params.has("classic");
 if (urlClear) document.body.classList.add("clear");
 const $ = id => document.getElementById(id);
 let data = null, skew = 0, lastOk = 0, lastTicker = "";
@@ -354,7 +379,7 @@ function draw() {
       if (first) leave.push({ st, d, tr: first, leaveIn: Math.floor(first.m - st.walk_min) });
       const rows = trains.length ? trains.map((tr, i) => {
         const m = Math.max(0, Math.floor(tr.m));
-        const eta = tr.m < 1 ? "NOW" : `${m}`;   // minutes: the column is headed "Min"
+        const eta = tr.m < 1 ? "NOW" : `${m}<small class="unit">MIN</small>`;
         const cls = ["row", tr.m < st.walk_min ? "miss" : "", tr.m < 1 ? "now" : ""].join(" ");
         return `<div class="${cls}"><span class="n">${i + 1}.</span>${bullet(tr.route)}<span class="to">${esc(tr.to)}</span><span class="eta">${eta}</span></div>`;
       }).join("") : `<div class="empty">No trains scheduled</div>`;
@@ -470,6 +495,7 @@ async function poll() {
     $("where").textContent = `${data.home} · Departures`;
     document.title = `${data.home} Departures`;
     document.body.classList.toggle("clear", urlClear || data.style === "clear");
+    document.body.classList.toggle("classic", urlClassic || data.look === "classic");
     const v = data.version;
     const where = data.setup_address ? `Setup: ${data.setup_address} · ` : "";
     $("ver").textContent = where + (v && v.commit

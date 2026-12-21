@@ -268,6 +268,7 @@ def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dic
         "citibike": citibike,
         "headline": headline_route(cfg, stations),
         "style": cfg.get("style") if cfg.get("style") in ("clear", "led") else "led",
+        "look": "classic" if cfg.get("look") == "classic" else "platform",
         # Only one direction in the headline, e.g. "N" for Manhattan-bound; None = both.
         "headline_dir": cfg.get("headline_dir") if cfg.get("headline_dir") in ("N", "S") else None,
         "errors": errors,
