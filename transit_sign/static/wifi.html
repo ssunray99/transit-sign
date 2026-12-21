@@ -93,7 +93,7 @@ function renderNow() {
   } else if (info.mode === "connecting") {
     now.classList.add("warn");
     setText(p, "The sign isn't on a network right now and is trying to reconnect.");
-    setText(hint, "If it can't, it starts a setup hotspot within about a minute and a half.");
+    setText(hint, "If it can't, it starts a setup hotspot within about 30 seconds.");
   } else if (info.mode === "unsupported") {
     setText(p, "Wi-Fi can only be set up on the sign itself (a Raspberry Pi running the installer).");
   } else {

@@ -237,6 +237,17 @@ def test_internet_ok_and_a_normal_redirect_is_not_a_sign_in_page(nm):
     assert nm.state()["internet"] == "none"                             # redirected to itself: not a portal
 
 
+def test_qr_codes_come_quickly_with_a_countdown(nm):
+    import re
+    nm.set("disconnected")
+    nm.run("step")                                                      # default timings
+    assert "Setup Wi-Fi starts in 30 s" in nm.state()["detail"]
+    watch = nm.app / ".wifi-watch"                                      # 30 seconds later...
+    watch.write_text(re.sub(r"offline_since=\d+", f"offline_since={int(time.time()) - 31}", watch.read_text()))
+    nm.run("step")
+    assert nm.state()["mode"] == "hotspot"                              # ...the QR codes are up
+
+
 # ---- the app's side ----------------------------------------------------------
 
 @pytest.fixture

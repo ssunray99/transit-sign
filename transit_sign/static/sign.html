@@ -293,7 +293,7 @@ function render() {
       ${wifiDetail ? `<p class="detail">${esc(wifiDetail)}</p>` : ""}
       ${wifiMode === "online" && wifiPage ? `<div class="lan"><img class="qr" src="api/wifi-qr.svg?kind=lan&${encodeURIComponent(wifiPage)}" alt="QR code for the Wi-Fi page">
         <p>To use another Wi-Fi, scan this from a phone on the same Wi-Fi as the sign, or open <span class="detail">${esc(wifiPage.replace(/^http:\/\//, ""))}</span></p></div>` : ""}
-      <p class="small">${wifiMode === "connecting" ? "If a Wi-Fi it knows isn't around, it shows how to set up Wi-Fi from your phone."
+      <p class="small">${wifiMode === "connecting" ? "If it can't reconnect soon, it shows how to set up Wi-Fi from your phone."
         : "Times come back by themselves once it's online."}</p>
     </div></section>`;
     // Redraw only when the words change, so the QR code doesn't flicker every 5 seconds.

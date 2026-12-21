@@ -20,12 +20,12 @@ OWNER="$(stat -c %U "$APP_DIR")"
 IFACE="${WIFI_IFACE:-wlan0}"
 HOTSPOT="TransitSignSetup"            # NetworkManager connection name
 HOTSPOT_SSID="${HOTSPOT_SSID:-Transit-Sign-Setup}"
-GRACE="${WIFI_GRACE:-90}"             # seconds offline before the hotspot starts
-RETRY="${WIFI_RETRY:-300}"            # seconds of an unused hotspot before retrying networks
+GRACE="${WIFI_GRACE:-30}"             # seconds offline before the hotspot starts
+RETRY="${WIFI_RETRY:-180}"            # seconds of an unused hotspot before retrying networks
 RETRY_WINDOW="${WIFI_RETRY_WINDOW:-60}"
-PATIENCE="${WIFI_PATIENCE:-600}"      # seconds to keep retrying a known network that's in range
-NO_INTERNET_LIMIT="${WIFI_NO_INTERNET_LIMIT:-600}"   # on a network without internet this long: hotspot
-CHECK_EVERY="${WIFI_CHECK_EVERY:-60}"  # seconds between internet checks while on a network
+PATIENCE="${WIFI_PATIENCE:-90}"       # seconds to keep retrying a known network that's in range
+NO_INTERNET_LIMIT="${WIFI_NO_INTERNET_LIMIT:-120}"   # on a network without internet this long: hotspot
+CHECK_EVERY="${WIFI_CHECK_EVERY:-30}"  # seconds between internet checks while on a network
 CHECK_HOST="${WIFI_CHECK_HOST:-api-endpoint.mta.info}"   # the host the sign needs anyway
 STATE="$APP_DIR/.wifi-state"
 WATCH="$APP_DIR/.wifi-watch"          # the watcher's own memory between rounds
@@ -185,6 +185,9 @@ step() {
       none)   [ "$noint_since" -eq 0 ] && noint_since=$t
               detail="On '$net', but it isn't reaching the internet. Is the router online? You can pick another Wi-Fi." ;;
     esac
+    if [ "$noint_since" -gt 0 ] && [ $((NO_INTERNET_LIMIT - (t - noint_since))) -gt 0 ]; then
+      detail="$detail Setup Wi-Fi starts in $((NO_INTERNET_LIMIT - (t - noint_since))) s."
+    fi
     write_state online "$net" "$detail"
     if [ "$noint_since" -gt 0 ] && [ $((t - noint_since)) -ge "$NO_INTERNET_LIMIT" ]; then
       # On a network that never gets the sign online: open the setup hotspot so a phone
@@ -200,7 +203,12 @@ step() {
     [ "$offline_since" -eq 0 ] && offline_since=$t
     local away=$((t - offline_since)) known name ssid
     # Between tries, keep showing what the last try was; otherwise say how long it's been.
-    [ "$t" -lt "$retry_until" ] && [ -n "$detail" ] || detail="Not connected for ${away} s; trying to reconnect."
+    local left=$((GRACE - away))
+    if [ "$left" -gt 0 ]; then
+      detail="Not connected; trying to reconnect. Setup Wi-Fi starts in ${left} s if it can't."
+    elif ! { [ "$t" -lt "$retry_until" ] && [ -n "$detail" ]; }; then
+      detail="Not connected for ${away} s; trying to reconnect."
+    fi
     write_state connecting "" "$detail"
     if [ "$away" -ge "$GRACE" ] && [ "$t" -ge "$retry_until" ]; then
       save_scan
@@ -209,8 +217,8 @@ step() {
         # A network the sign knows is right there: the problem isn't a missing password,
         # so keep at it rather than take the Wi-Fi chip away for the hotspot.
         name="${known%%$'\t'*}" ssid="${known#*$'\t'}"
-        attempts=$((attempts + 1)) retry_until=$((t + 60))
-        detail="'$ssid' is in range; reconnecting (try $attempts)."
+        attempts=$((attempts + 1)) retry_until=$((t + 30))
+        detail="'$ssid' is in range; reconnecting (try $attempts). Setup Wi-Fi starts in $((PATIENCE - away)) s if it can't."
         write_state connecting "" "$detail"
         echo "Known network '$ssid' is in range; reconnecting (try $attempts)"
         nmcli --wait 30 connection up "$name" >/dev/null 2>&1 || true

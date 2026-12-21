@@ -48,11 +48,11 @@ To update right away from your phone, open the setup page (`http://transit-sign.
 
 ## Wi-Fi
 - **Moving the sign?** Before you move it, open the setup page on your phone → **More → Wi-Fi networks**, and add the new place's Wi-Fi name and password. The sign keeps it and joins by itself when it gets there.
-- **If the sign can't find a Wi-Fi it knows** for about a minute and a half, it starts its own temporary Wi-Fi called **Transit-Sign-Setup**, and the screen shows two QR codes:
+- **If the sign can't find a Wi-Fi it knows** for about 30 seconds (or a known one won't connect for 90 seconds, or a network gives it no internet for 2 minutes), it starts its own temporary Wi-Fi called **Transit-Sign-Setup**, and the screen shows two QR codes:
   1. Scan the first with your phone's camera to join that Wi-Fi (the password is on the screen too).
   2. Scan the second to open the Wi-Fi page, pick your network and type its password.
   The sign then leaves its temporary Wi-Fi and joins yours. If the password was wrong, the temporary Wi-Fi comes back so you can try again.
-- While the temporary Wi-Fi is on and nobody's using it, the sign checks every 5 minutes whether a Wi-Fi it knows is back (after a router restart, say).
+- While the temporary Wi-Fi is on and nobody's using it, the sign checks every 3 minutes whether a Wi-Fi it knows is back (after a router restart, say).
 - An Ethernet cable always works too.
 
 This needs NetworkManager, which current Raspberry Pi OS uses. Anyone within Wi-Fi range while the sign is offline could join its temporary Wi-Fi, so it only runs when the sign has no network.
