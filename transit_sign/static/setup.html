@@ -189,10 +189,11 @@
         (<a href="https://bustime.mta.info/developers" target="_blank" rel="noopener">more about Bus Time</a>).</p>
       <label for="bus-key">Bus Time key</label>
       <div class="bus-key">
-        <input type="password" id="bus-key" autocomplete="off" spellcheck="false" placeholder="Paste your key">
+        <input type="password" id="bus-key" autocomplete="off" spellcheck="false" placeholder="Paste the key from your email">
         <button type="button" class="ghost" id="bus-key-show">Show</button>
       </div>
-      <p class="hint" id="bus-key-hint" hidden style="margin:0">A key is saved. Leave this blank to keep it.</p>
+      <p class="hint" style="margin:0">Only the key goes here. Bus stops are found from your address above, and the key is kept when you press Save.</p>
+      <p class="hint" id="bus-key-hint" hidden style="margin:0;color:var(--green)">✓ Key saved on the sign. Leave the box blank to keep it.</p>
       <button type="button" class="ghost" id="bus-find" style="margin-top:6px">Find bus stops near you</button>
       <p class="error" id="bus-error" hidden></p>
       <div class="stations" id="bus-stops"></div>
