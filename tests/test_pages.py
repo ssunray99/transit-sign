@@ -352,3 +352,30 @@ def test_board_shows_a_small_version_tag(open_page):
         pytest.skip("not a git checkout")
     page.wait_for_function("document.getElementById('ver').textContent.startsWith('v')")
     assert page.locator("#ver").inner_text().startswith("v" + v["commit"])
+
+
+def test_sign_explains_a_network_without_internet_with_a_qr_code(open_page, monkeypatch):
+    configure()
+    monkeypatch.setattr(app_mod, "_lan_ip", lambda: "192.168.1.23")
+    wifi_state("online", network="Building WiFi", internet="portal",
+               detail="'Building WiFi' wants a sign-in web page before it allows internet.")
+    page = open_page("/?lite")
+    page.wait_for_selector(".station.setup .lan img.qr")
+    page.wait_for_function("document.querySelector('.lan img.qr').naturalWidth > 0")
+    text = page.locator("#stations").inner_text()
+    assert "sign-in web page" in text and "192.168.1.23:8000/wifi" in text
+    first = page.locator(".lan img.qr").element_handle()
+    page.wait_for_timeout(6000)                                   # a redraw doesn't replace the QR image
+    assert page.evaluate("(e) => e.isConnected", first)   # still the same element: no flicker
+
+
+def test_wifi_page_switches_networks_when_there_is_no_internet(open_page):
+    wifi_state("online", network="Building WiFi", internet="none", detail="On 'Building WiFi', but no internet.")
+    page = open_page("/wifi", phone=True)
+    page.wait_for_selector("#form:not([hidden])")
+    assert page.locator("#go").inner_text() == "Join this network"
+    page.fill("#ssid", "HomeNet")
+    page.fill("#password", "correct-horse")
+    page.click("#go")
+    page.wait_for_function("document.getElementById('password').value === ''")
+    assert json.loads(app_mod.WIFI_REQUEST.read_text())["action"] == "connect"

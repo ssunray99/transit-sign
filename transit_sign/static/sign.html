@@ -189,6 +189,8 @@
   .station.setup.wifi .step p { font-size: 1.25em; color: var(--led); }
   .station.setup.wifi .step .url { font-size: 1.5em; }
   .station.setup .detail { color: var(--led); font-size: 1.2em; text-transform: none; }
+  .station.setup .lan { display: flex; gap: 1.2em; align-items: center; margin-top: 1em; text-align: left; }
+  .station.setup .lan .qr { width: min(26vmin, 11em); }
   .station.setup .url { color: var(--led); font-size: 1.5em; word-break: break-all; text-transform: lowercase; }
   .station.setup .small { margin-top: 1.2em; font-size: .9em; }
   @media (max-width: 640px) { .station.setup { flex-direction: column; text-align: center; } }
@@ -281,18 +283,24 @@ function fits() { return document.documentElement.scrollHeight <= innerHeight + 
 
 function render() {
   if (wifiMode === "hotspot") return;
-  if (wifiMode === "connecting" || (data && data.offline)) {
+  const noInternet = wifiMode === "online" && wifiDetail;   // on a network that isn't reaching the internet
+  if (wifiMode === "connecting" || noInternet || (data && data.offline)) {
     $("hero").hidden = true;
-    $("stations").innerHTML = `<section class="station setup"><div>
+    const panel = `<section class="station setup"><div>
       <h2>No internet</h2>
       <p>${wifiMode === "connecting" ? "The sign isn't connected to Wi-Fi and is trying to reconnect."
         : "The sign can't reach the MTA, so it can't show train times. Check its Wi-Fi or cable."}</p>
-      ${wifiMode === "connecting" && wifiDetail ? `<p class="detail">${esc(wifiDetail)}</p>` : ""}
+      ${wifiDetail ? `<p class="detail">${esc(wifiDetail)}</p>` : ""}
+      ${wifiMode === "online" && wifiPage ? `<div class="lan"><img class="qr" src="api/wifi-qr.svg?kind=lan&${encodeURIComponent(wifiPage)}" alt="QR code for the Wi-Fi page">
+        <p>To use another Wi-Fi, scan this from a phone on the same Wi-Fi as the sign, or open <span class="detail">${esc(wifiPage.replace(/^http:\/\//, ""))}</span></p></div>` : ""}
       <p class="small">${wifiMode === "connecting" ? "If a Wi-Fi it knows isn't around, it shows how to set up Wi-Fi from your phone."
         : "Times come back by themselves once it's online."}</p>
     </div></section>`;
+    // Redraw only when the words change, so the QR code doesn't flicker every 5 seconds.
+    if ($("stations").dataset.panel !== panel) { $("stations").innerHTML = panel; $("stations").dataset.panel = panel; }
     return;
   }
+  delete $("stations").dataset.panel;
   if (!data) return;
   const t = nowS();
   const leave = [];
@@ -376,7 +384,7 @@ async function showSetup() {
 
 // Wi-Fi (on a Pi): "hotspot" shows how to set Wi-Fi up from a phone; "connecting" says the
 // sign is offline instead of showing every station as "No trains scheduled".
-let wifiMode = "unsupported", wifiKey = "", wifiDetail = "";
+let wifiMode = "unsupported", wifiKey = "", wifiDetail = "", wifiPage = "";
 function showWifi(w) {
   const key = JSON.stringify(w.hotspot);
   $("hero").hidden = true;
@@ -402,6 +410,7 @@ async function checkWifi() {
     const was = wifiMode;
     wifiMode = w.mode;
     wifiDetail = w.detail || "";
+    wifiPage = w.page || "";
     if (wifiMode === "hotspot") { showWifi(w); return true; }
     if (was === "hotspot") wifiKey = "";   // back online: the board redraws below
   } catch { /* the app itself is unreachable; poll() shows that */ }

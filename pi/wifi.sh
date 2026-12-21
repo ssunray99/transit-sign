@@ -24,6 +24,9 @@ GRACE="${WIFI_GRACE:-90}"             # seconds offline before the hotspot start
 RETRY="${WIFI_RETRY:-300}"            # seconds of an unused hotspot before retrying networks
 RETRY_WINDOW="${WIFI_RETRY_WINDOW:-60}"
 PATIENCE="${WIFI_PATIENCE:-600}"      # seconds to keep retrying a known network that's in range
+NO_INTERNET_LIMIT="${WIFI_NO_INTERNET_LIMIT:-600}"   # on a network without internet this long: hotspot
+CHECK_EVERY="${WIFI_CHECK_EVERY:-60}"  # seconds between internet checks while on a network
+CHECK_HOST="${WIFI_CHECK_HOST:-api-endpoint.mta.info}"   # the host the sign needs anyway
 STATE="$APP_DIR/.wifi-state"
 WATCH="$APP_DIR/.wifi-watch"          # the watcher's own memory between rounds
 NETWORKS="$APP_DIR/.wifi-networks"
@@ -109,15 +112,33 @@ start_hotspot() {
 stop_hotspot() { nmcli connection down "$HOTSPOT" >/dev/null 2>&1 || true; }
 
 # ---- the watcher's memory: offline_since, hotspot_since, retry_until -------------------
-offline_since=0 hotspot_since=0 retry_until=0 attempts=0 detail=""
+offline_since=0 hotspot_since=0 retry_until=0 attempts=0 detail="" internet=unknown checked_at=0 noint_since=0
 # shellcheck disable=SC1090  # our own state file, written by remember()
 load() { [ -f "$WATCH" ] && . "$WATCH"; }
-remember() { printf 'offline_since=%s\nhotspot_since=%s\nretry_until=%s\nattempts=%s\ndetail=%q\n' \
-  "$offline_since" "$hotspot_since" "$retry_until" "$attempts" "$detail" > "$WATCH"; }
+remember() {
+  printf 'offline_since=%s\nhotspot_since=%s\nretry_until=%s\nattempts=%s\ndetail=%q\ninternet=%s\nchecked_at=%s\nnoint_since=%s\n' \
+    "$offline_since" "$hotspot_since" "$retry_until" "$attempts" "$detail" "$internet" "$checked_at" "$noint_since" > "$WATCH"
+}
 
 write_state() {   # mode: online | connecting | hotspot | unsupported; then network, then what's happening
-  json mode "$1" network "${2:-}" detail "${3:-}" hotspot_ssid "$HOTSPOT_SSID" \
+  json mode "$1" network "${2:-}" detail "${3:-}" internet "${internet:-unknown}" hotspot_ssid "$HOTSPOT_SSID" \
        hotspot_password "$(hotspot_password)" at "$(now)" | owned "$STATE"
+}
+
+# Can the sign reach the internet? ok: HTTPS to the MTA answers (any status). portal: plain
+# HTTP is answered with a page or a redirect elsewhere, as Wi-Fi with a sign-in page does.
+# none: neither answers.
+internet_state() {
+  command -v curl >/dev/null 2>&1 || { echo unknown; return; }
+  local code redirect
+  code="$(curl -s -m 8 -o /dev/null -w '%{http_code}' "https://$CHECK_HOST/" 2>/dev/null)"
+  [ -n "$code" ] && [ "$code" != "000" ] && { echo ok; return; }
+  read -r code redirect < <(curl -s -m 8 -o /dev/null -w '%{http_code} %{redirect_url}' "http://$CHECK_HOST/" 2>/dev/null)
+  case "${code:-000}" in
+    000) echo none ;;
+    30[1278]) case "$redirect" in "https://$CHECK_HOST"*) echo none ;; *) echo portal ;; esac ;;
+    *) echo portal ;;
+  esac
 }
 
 known_in_range() {   # "profile<TAB>ssid" of a saved Wi-Fi network the last scan saw, best signal first
@@ -152,8 +173,29 @@ step() {
       write_state connecting "" "$detail"
     fi
   elif connected; then
-    offline_since=0 hotspot_since=0 attempts=0 detail=""
-    write_state online "$(current_network)"
+    offline_since=0 hotspot_since=0 attempts=0
+    local net; net="$(current_network)"
+    if [ $((t - checked_at)) -ge "$CHECK_EVERY" ]; then
+      internet="$(internet_state)" checked_at=$t
+    fi
+    case "$internet" in
+      ok|unknown) noint_since=0 detail="" ;;
+      portal) [ "$noint_since" -eq 0 ] && noint_since=$t
+              detail="'$net' wants a sign-in web page before it allows internet. The sign can't do that: pick another Wi-Fi." ;;
+      none)   [ "$noint_since" -eq 0 ] && noint_since=$t
+              detail="On '$net', but it isn't reaching the internet. Is the router online? You can pick another Wi-Fi." ;;
+    esac
+    write_state online "$net" "$detail"
+    if [ "$noint_since" -gt 0 ] && [ $((t - noint_since)) -ge "$NO_INTERNET_LIMIT" ]; then
+      # On a network that never gets the sign online: open the setup hotspot so a phone
+      # can choose another one. If nobody does, it steps down later and tries again.
+      echo "No internet on '$net' for $((t - noint_since)) s; starting the setup hotspot"
+      save_scan
+      if start_hotspot; then
+        hotspot_since=$t noint_since=0 internet=unknown checked_at=0 detail=""
+        write_state hotspot
+      fi
+    fi
   else
     [ "$offline_since" -eq 0 ] && offline_since=$t
     local away=$((t - offline_since)) known name ssid

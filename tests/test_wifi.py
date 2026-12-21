@@ -75,6 +75,11 @@ def nm(tmp_path):
     (bin_ / "nmcli").write_text(FAKE_NMCLI)
     (bin_ / "iw").write_text('#!/bin/sh\ni=0; while [ $i -lt "${FAKE_CLIENTS:-0}" ]; do echo "Station aa:bb"; i=$((i+1)); done\n')
     (bin_ / "sleep").write_text("#!/bin/sh\nexit 0\n")
+    # The internet check: HTTPS answers with FAKE_HTTPS (default 403 = reachable); plain HTTP
+    # with FAKE_HTTP ("000" none, "200 " a sign-in page, "301 https://..." a normal redirect).
+    (bin_ / "curl").write_text('#!/bin/sh\ncase "$*" in\n'
+                               '  *https://*) printf "%s" "${FAKE_HTTPS:-403}" ;;\n'
+                               '  *) printf "%s" "${FAKE_HTTP:-000 }" ;;\nesac\n')
     for f in bin_.iterdir():
         f.chmod(0o755)
     (fake / "good_password").write_text("correct-horse")
@@ -205,6 +210,33 @@ def test_networks_the_sign_adds_have_power_saving_off(nm):
     assert "802-11-wireless.powersave 2" in nm.log()
 
 
+def test_on_a_network_with_a_sign_in_page(nm):
+    nm.set("connected (global)", "Building WiFi:802-11-wireless")
+    nm.run("step", FAKE_HTTPS="000", FAKE_HTTP="200 ")
+    st = nm.state()
+    assert st["mode"] == "online" and st["internet"] == "portal"
+    assert "sign-in web page" in st["detail"] and "Building WiFi" in st["detail"]
+
+
+def test_on_a_network_without_internet_then_the_hotspot(nm):
+    nm.set("connected (global)", "HomeNet:802-11-wireless")
+    nm.run("step", FAKE_HTTPS="000", FAKE_HTTP="000 ")
+    st = nm.state()
+    assert st["internet"] == "none" and "isn't reaching the internet" in st["detail"]
+    assert "wifi hotspot" not in nm.log()
+    nm.run("step", FAKE_HTTPS="000", WIFI_NO_INTERNET_LIMIT="0")       # after the limit: offer the hotspot
+    assert "wifi hotspot" in nm.log() and nm.state()["mode"] == "hotspot"
+
+
+def test_internet_ok_and_a_normal_redirect_is_not_a_sign_in_page(nm):
+    nm.set("connected (global)", "HomeNet:802-11-wireless")
+    nm.run("step")                                                      # HTTPS answers
+    assert nm.state()["internet"] == "ok" and nm.state()["detail"] == ""
+    (nm.app / ".wifi-watch").unlink()
+    nm.run("step", FAKE_HTTPS="000", FAKE_HTTP="301 https://api-endpoint.mta.info/")
+    assert nm.state()["internet"] == "none"                             # redirected to itself: not a portal
+
+
 # ---- the app's side ----------------------------------------------------------
 
 @pytest.fixture
@@ -240,6 +272,16 @@ def test_wifi_request_and_hotspot_details(client):
     assert json.loads(req.read_text()) == {"action": "connect", "ssid": "Home", "password": "correct-horse"}
     if sys.platform != "win32":
         assert oct(req.stat().st_mode & 0o777) == "0o600"              # only the sign can read the password
+
+
+def test_online_without_internet_offers_the_same_network_page(client, monkeypatch):
+    monkeypatch.setattr(client.mod, "_lan_ip", lambda: "192.168.1.23")
+    client.mod.WIFI_STATE.write_text(json.dumps({"mode": "online", "network": "Building WiFi", "internet": "portal",
+                                                 "detail": "wants a sign-in web page", "at": int(time.time())}))
+    info = client.get("/api/wifi").json()
+    assert info["internet"] == "portal" and info["page"] == "http://192.168.1.23:8000/wifi"
+    r = client.get("/api/wifi-qr.svg?kind=lan")
+    assert r.status_code == 200 and "<svg" in r.text
 
 
 def test_online_hides_the_hotspot_password_and_stale_state_is_unknown(client):

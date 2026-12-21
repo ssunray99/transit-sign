@@ -68,6 +68,9 @@ const $ = id => document.getElementById(id);
 let info = null, sentAt = 0;
 
 function setText(el, text) { el.textContent = text; }
+// On a network that isn't reaching the internet: the form switches networks now.
+const noInternet = () => info.mode === "online" && (info.internet === "none" || info.internet === "portal");
+const joinsNow = () => info.mode === "hotspot" || noInternet();
 
 function renderNow() {
   const now = $("now");
@@ -75,7 +78,11 @@ function renderNow() {
   now.replaceChildren();
   const p = document.createElement("p");
   const hint = document.createElement("p"); hint.className = "hint";
-  if (info.mode === "online") {
+  if (info.mode === "online" && noInternet()) {
+    now.classList.add("warn");
+    setText(p, info.detail || `The sign is on “${info.network || "a network"}” but can't reach the internet.`);
+    setText(hint, "Pick a different Wi-Fi below and type its password. The sign switches to it straight away, so this page may stop responding: that's expected.");
+  } else if (info.mode === "online") {
     now.classList.add("ok");
     setText(p, info.network ? `✓ The sign is connected to “${info.network}”.` : "✓ The sign is connected.");
     setText(hint, "Moving it? Add the new place's Wi-Fi below now. The sign keeps it and joins by itself when it's in range.");
@@ -106,7 +113,7 @@ function renderForm() {
   const can = info.mode === "online" || info.mode === "hotspot" || info.mode === "connecting";
   $("form").hidden = !can;
   if (!can) return;
-  const joinNow = info.mode === "hotspot";
+  const joinNow = joinsNow();
   setText($("form-title"), joinNow ? "Join a Wi-Fi network" : "Add a Wi-Fi network");
   setText($("form-hint"), !info.networks.length
     ? "Type the network's name and password exactly as they are, capitals included."
@@ -169,10 +176,10 @@ $("form").addEventListener("submit", async e => {
     setText($("msg"), "Wi-Fi passwords are at least 8 characters."); $("msg").className = "msg bad"; return;
   }
   $("go").disabled = true;
-  setText($("msg"), info.mode === "hotspot" ? "Joining…" : "Saving…"); $("msg").className = "msg";
+  setText($("msg"), joinsNow() ? "Joining…" : "Saving…"); $("msg").className = "msg";
   try {
     const r = await fetch("/api/wifi", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: info.mode === "hotspot" ? "connect" : "save", ssid, password }) });
+      body: JSON.stringify({ action: joinsNow() ? "connect" : "save", ssid, password }) });
     if (!r.ok) {
       const body = await r.json().catch(() => ({}));
       throw new Error(typeof body.detail === "string" ? body.detail : `error ${r.status}`);

@@ -310,8 +310,12 @@ def wifi_info() -> dict:
     if time.time() - st.get("at", 0) > 90:
         mode = "unknown"                        # the helper stopped reporting
     info = {"mode": mode, "network": st.get("network") or None, "detail": st.get("detail") or None,
+            "internet": st.get("internet", "unknown"),
             "networks": _read_json(WIFI_NETWORKS) or [], "last": _read_json(WIFI_STATUS),
             "pending": WIFI_REQUEST.exists()}
+    ip = _lan_ip() if mode == "online" else None
+    if ip:                                      # for a phone on the same network as the sign
+        info["page"] = f"http://{ip}:{os.environ.get('PORT', '8000')}/wifi"
     if mode == "hotspot":                       # shown on the sign's screen anyway
         info["hotspot"] = {"ssid": st.get("hotspot_ssid"), "password": st.get("hotspot_password"),
                            "page": f"http://{HOTSPOT_ADDRESS}:{os.environ.get('PORT', '8000')}/wifi"}
@@ -353,17 +357,23 @@ def _wifi_escape(s: str) -> str:
 
 
 @app.get("/api/wifi-qr.svg")
-def api_wifi_qr(kind: Literal["join", "page"] = "join"):
-    """QR codes for the hotspot screen: one joins the hotspot, the other opens /wifi."""
+def api_wifi_qr(kind: Literal["join", "page", "lan"] = "join"):
+    """QR codes: on the hotspot screen, one joins the hotspot and one opens /wifi there;
+    on the No internet screen, "lan" opens /wifi from a phone on the sign's own network."""
     import io
 
     import segno
     info = wifi_info()
-    hs = info.get("hotspot")
-    if not hs:
-        raise HTTPException(404, "The setup hotspot isn't on.")
-    text = (f"WIFI:T:WPA;S:{_wifi_escape(hs['ssid'])};P:{_wifi_escape(hs['password'])};;"
-            if kind == "join" else hs["page"])
+    if kind == "lan":
+        if not info.get("page"):
+            raise HTTPException(404, "The sign isn't on a network.")
+        text = info["page"]
+    else:
+        hs = info.get("hotspot")
+        if not hs:
+            raise HTTPException(404, "The setup hotspot isn't on.")
+        text = (f"WIFI:T:WPA;S:{_wifi_escape(hs['ssid'])};P:{_wifi_escape(hs['password'])};;"
+                if kind == "join" else hs["page"])
     buf = io.BytesIO()
     segno.make(text, error="m").save(buf, kind="svg", scale=8, dark="#000000", light="#ffffff", border=2)
     return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
