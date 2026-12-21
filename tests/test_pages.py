@@ -394,3 +394,15 @@ def test_wifi_page_switches_networks_when_there_is_no_internet(open_page):
     page.click("#go")
     page.wait_for_function("document.getElementById('password').value === ''")
     assert json.loads(app_mod.WIFI_REQUEST.read_text())["action"] == "connect"
+
+
+def test_board_shows_its_setup_address_on_a_pi(open_page, monkeypatch):
+    configure()
+    monkeypatch.setattr(app_mod, "_lan_ip", lambda: "192.168.1.23")
+    page = open_page("/?lite")
+    page.wait_for_selector("#next .line")
+    assert "Setup:" not in page.locator("#ver").inner_text()       # not a Pi: no address
+    wifi_state("online", network="HomeNet", internet="ok")
+    page.reload()
+    page.wait_for_function("document.getElementById('ver').textContent.includes('Setup:')")
+    assert page.locator("#ver").inner_text().startswith("Setup: 192.168.1.23:8000/setup")

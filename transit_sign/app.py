@@ -50,6 +50,7 @@ async def arrivals():
     LAST_BOARD = {"at": int(time.time()), "errors": b.get("errors", [])}
     if b.get("configured"):
         b["version"] = running_version()
+        b["setup_address"] = setup_address()
     return b
 
 
@@ -170,6 +171,16 @@ LOCKED_MESSAGE = ("This sign's settings are managed by its host (the SIGN_CONFIG
                   "so they can't be changed here.")
 UPDATE_REQUEST = board.ROOT / ".update-request"  # watched by transit-sign-update.path on a Pi
 UPDATE_STATUS = board.ROOT / ".update-status"    # written by pi/update.sh after each run
+
+
+def setup_address() -> Optional[str]:
+    """The sign's own address for the setup page, e.g. "192.168.1.23:8000/setup", shown small
+    on the board so nobody has to look it up. Only on a Pi (where the Wi-Fi helper runs), not
+    on a hosted copy, whose internal address would mean nothing to anyone."""
+    if not WIFI_STATE.exists():
+        return None
+    ip = _lan_ip()
+    return f"{ip}:{os.environ.get('PORT', '8000')}/setup" if ip else None
 
 
 _RUNNING: Optional[dict] = None
