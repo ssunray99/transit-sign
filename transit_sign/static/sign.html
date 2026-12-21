@@ -276,12 +276,14 @@ function fits() { return document.documentElement.scrollHeight <= innerHeight + 
 
 function render() {
   if (wifiMode === "hotspot") return;
-  if (wifiMode === "connecting") {
+  if (wifiMode === "connecting" || (data && data.offline)) {
     $("hero").hidden = true;
     $("stations").innerHTML = `<section class="station setup"><div>
       <h2>No internet</h2>
-      <p>The sign isn't connected to Wi-Fi and is trying to reconnect.</p>
-      <p class="small">If it can't, it shows how to set up Wi-Fi from your phone in about a minute and a half.</p>
+      <p>${wifiMode === "connecting" ? "The sign isn't connected to Wi-Fi and is trying to reconnect."
+        : "The sign can't reach the MTA, so it can't show train times. Check its Wi-Fi or cable."}</p>
+      <p class="small">${wifiMode === "connecting" ? "If it can't, it shows how to set up Wi-Fi from your phone in about a minute and a half."
+        : "Times come back by themselves once it's online."}</p>
     </div></section>`;
     return;
   }

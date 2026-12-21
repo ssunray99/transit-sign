@@ -1,4 +1,7 @@
 import json
+import time
+
+import pytest
 from pathlib import Path
 
 from transit_sign import board as transit
@@ -135,3 +138,26 @@ def test_nearby_finds_closest_first():
     near = transit.nearby(40.714063, -73.950275)  # Lorimer St station
     assert near[0]["stop_id"] == "L10"
     assert {"G29", "L08"} <= {s["stop_id"] for s in near[:4]}
+
+
+def test_old_times_are_not_shown_for_long_when_offline(monkeypatch):
+    from transit_sign import feed
+
+    def down(*a, **k):
+        raise OSError("offline")
+    monkeypatch.setattr(feed.httpx, "get", down)
+    monkeypatch.setattr(feed, "_cache", {"gtfs-l": (time.time() - 60, 1, ["trip"])})
+    assert feed.fetch("gtfs-l") == (1, ["trip"])            # a short blip: keep the last times
+    monkeypatch.setattr(feed, "_cache", {"gtfs-l": (time.time() - 600, 1, ["trip"])})
+    with pytest.raises(OSError):
+        feed.fetch("gtfs-l")                                 # ten minutes old: report the feed as down
+
+
+def test_board_is_offline_when_every_feed_fails():
+    cfg = {"home": {"label": "T", "lat": 40.714, "lon": -73.95}, "stations": [{"stop_id": "L08"}, {"stop_id": "G29"}]}
+
+    def down(f):
+        raise OSError("offline")
+    b = transit.board(now=NOW, cfg=cfg, fetch=down)
+    assert b["offline"] is True and len(b["errors"]) == 2
+    assert transit.board(now=NOW, cfg=cfg, fetch=lambda f: parse_feed(_feed()))["offline"] is False

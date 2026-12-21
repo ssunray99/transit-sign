@@ -330,3 +330,14 @@ def test_wifi_page_from_the_hotspot_joins_now(open_page):
     page.click("#go")
     page.wait_for_function("document.getElementById('password').value === ''")
     assert json.loads(app_mod.WIFI_REQUEST.read_text())["action"] == "connect"
+
+
+def test_sign_says_so_when_it_cannot_reach_the_mta(open_page, monkeypatch):
+    configure()
+
+    def down(name):
+        raise OSError("offline")
+    monkeypatch.setattr(feed, "fetch", down)
+    page = open_page("/?lite")
+    page.wait_for_function("document.getElementById('stations').innerText.toUpperCase().includes('NO INTERNET')")
+    assert "CAN'T REACH THE MTA" in page.locator("#stations").inner_text().upper()

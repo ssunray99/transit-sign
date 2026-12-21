@@ -14,6 +14,7 @@ import httpx
 
 FEED_URL = "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2F{}"
 FEED_TTL_S = 15  # the MTA refreshes its feeds about every 30 s
+STALE_AFTER_S = 180  # past this, old times are worse than none: report the feed as down
 USER_AGENT = "transit-sign/1.0"
 
 # Which feed carries which route.
@@ -108,7 +109,8 @@ _lock = threading.Lock()
 
 
 def fetch(feed: str) -> tuple[int, list[Trip]]:
-    """One feed, cached for FEED_TTL_S. Falls back to the last good copy on errors."""
+    """One feed, cached for FEED_TTL_S. Rides out a short blip with the last good copy,
+    but not for longer than STALE_AFTER_S, so an offline sign doesn't show old times."""
     with _lock:
         hit = _cache.get(feed)
     if hit and time.time() - hit[0] < FEED_TTL_S:
@@ -118,7 +120,7 @@ def fetch(feed: str) -> tuple[int, list[Trip]]:
         r.raise_for_status()
         stamp, trips = parse_feed(r.content)
     except Exception:
-        if hit:
+        if hit and time.time() - hit[0] < STALE_AFTER_S:
             return hit[1], hit[2]
         raise
     with _lock:

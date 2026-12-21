@@ -271,4 +271,6 @@ def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dic
         # Only one direction in the headline, e.g. "N" for Manhattan-bound; None = both.
         "headline_dir": cfg.get("headline_dir") if cfg.get("headline_dir") in ("N", "S") else None,
         "errors": errors,
+        # every train feed failed: almost always no internet (or the MTA is down)
+        "offline": bool(feeds) and len(errors) == len(feeds),
     }
