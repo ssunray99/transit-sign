@@ -436,16 +436,30 @@ def test_buses_are_set_up_on_the_setup_page_but_not_shown_on_the_board(open_page
     page = open_page("/setup", phone=True)
     page.wait_for_selector("#stations label.station")
     assert no_sideways_scroll(page)
-    page.click("#bus-find")
+    assert page.is_hidden("#bus-find") and page.is_visible("#bus-key-save")
+    page.click("#bus-key-save")
     page.wait_for_selector("#bus-error:not([hidden])")
-    assert "key" in page.text_content("#bus-error")
+    assert "Paste your key" in page.text_content("#bus-error")
 
+    # A key the MTA turns down is not saved.
+    def refuse(*_a):
+        raise ValueError("Bus Time didn't accept that key, or didn't answer.")
+    monkeypatch.setattr(extras, "bus_stops_near", refuse)
+    page.fill("#bus-key", "wrong-key-000")
+    page.click("#bus-key-save")
+    page.wait_for_function("document.getElementById('bus-error').textContent.includes(\"wasn't saved\")")
+    assert "buses" not in board.load_config() and page.is_hidden("#bus-key-hint")
+
+    # One tap: checked, saved, confirmed, and the nearby stops listed.
+    monkeypatch.setattr(extras, "bus_stops_near", fake_bus_stops)
     page.fill("#bus-key", "my-bus-key")
-    page.click("#bus-key-show")
-    assert page.get_attribute("#bus-key", "type") == "text"
-    page.click("#bus-find")
+    page.click("#bus-key-save")
+    page.wait_for_selector("#bus-key-hint:not([hidden])")
+    assert "Key works and is saved" in page.text_content("#bus-key-hint")
+    assert board.load_config()["buses"]["key"] == "my-bus-key"
     page.wait_for_selector("#bus-stops label.station")
     assert keys == ["my-bus-key"] and "Q59" in page.text_content("#bus-stops")
+    assert page.is_visible("#bus-pick") and page.is_visible("#bus-find")
     assert no_sideways_scroll(page)
     page.check("#bus-stops input[value='302287']")
     page.click("#save")

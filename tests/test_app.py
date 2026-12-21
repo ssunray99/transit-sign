@@ -254,3 +254,23 @@ def test_bus_stop_search_and_preview(client, monkeypatch):
     assert got["stops"][1] == {"id": "305000", "name": "Elsewhere", "direction": "", "routes": [],
                                "arrivals": [], "error": "No such stop"}
     assert BUS_KEY not in client.get("/api/buses").text
+
+
+def test_save_bus_key_checks_it_first(client, monkeypatch):
+    from transit_sign import extras
+    r = client.post("/api/buses/key", json={"key": BUS_KEY})
+    assert r.status_code == 400 and "address" in r.json()["detail"]      # nothing set up yet
+    _setup_home(client)
+
+    def refuse(*_a):
+        raise ValueError("Bus Time didn't accept that key, or didn't answer.")
+    monkeypatch.setattr(extras, "bus_stops_near", refuse)
+    r = client.post("/api/buses/key", json={"key": BUS_KEY})
+    assert r.status_code == 400 and "wasn't saved" in r.json()["detail"] and BUS_KEY not in r.text
+    assert "buses" not in board.load_config()
+
+    stop = {"id": "302287", "name": "Bedford Av", "direction": "S", "walk_min": 3, "routes": ["B62"]}
+    monkeypatch.setattr(extras, "bus_stops_near", lambda *a: [stop])
+    r = client.post("/api/buses/key", json={"key": f" {BUS_KEY} "})
+    assert r.status_code == 200 and r.json()["stops"] == [stop] and BUS_KEY not in r.text
+    assert board.load_config()["buses"] == {"stops": [], "key": BUS_KEY}

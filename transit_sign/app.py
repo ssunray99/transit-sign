@@ -453,6 +453,34 @@ async def api_buses_nearby(body: BusSearchIn):
         raise HTTPException(502, str(e)) from e
 
 
+class BusKeyIn(BaseModel):
+    key: str = Field(min_length=8, max_length=100)
+
+
+@app.post("/api/buses/key")
+async def api_save_bus_key(body: BusKeyIn):
+    """Check a Bus Time key with the MTA, then save it right away. Answers with the stops
+    near home, so the page can show both "it works" and what to pick next."""
+    cfg = board.load_config()
+    if not cfg:
+        raise HTTPException(400, "Save your address and stations first (the Save button at the bottom), then add the key.")
+    if board.settings_locked():
+        raise HTTPException(409, LOCKED_MESSAGE)
+    key = body.key.strip()
+    h = cfg["home"]
+    walk = lambda la, lo: board.walk_minutes(h["lat"], h["lon"], la, lo)  # noqa: E731
+    try:
+        stops = await run_in_threadpool(extras.bus_stops_near, h["lat"], h["lon"], key, walk)
+    except ValueError as e:
+        raise HTTPException(400, f"That key didn't work, so it wasn't saved. {e}") from e
+    cfg["buses"] = {**(cfg.get("buses") or {"stops": []}), "key": key}
+    try:
+        board.save_config(cfg)
+    except board.SettingsLocked as e:
+        raise HTTPException(409, LOCKED_MESSAGE) from e
+    return {"ok": True, "stops": stops}
+
+
 @app.get("/api/buses")
 async def api_buses():
     """Next buses at the saved stops: for the setup page's preview now, the board later."""

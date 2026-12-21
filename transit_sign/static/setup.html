@@ -189,13 +189,14 @@
         (<a href="https://bustime.mta.info/developers" target="_blank" rel="noopener">more about Bus Time</a>).</p>
       <label for="bus-key">Bus Time key</label>
       <div class="bus-key">
-        <input type="password" id="bus-key" autocomplete="off" spellcheck="false" placeholder="Paste the key from your email">
-        <button type="button" class="ghost" id="bus-key-show">Show</button>
+        <input type="text" id="bus-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key from your email">
+        <button type="button" id="bus-key-save">Save key</button>
       </div>
-      <p class="hint" style="margin:0">Only the key goes here. Bus stops are found from your address above, and the key is kept when you press Save.</p>
-      <p class="hint" id="bus-key-hint" hidden style="margin:0;color:var(--green)">✓ Key saved on the sign. Leave the box blank to keep it.</p>
-      <button type="button" class="ghost" id="bus-find" style="margin-top:6px">Find bus stops near you</button>
-      <p class="error" id="bus-error" hidden></p>
+      <p class="hint" id="bus-key-help" style="margin:0">Paste the key, then press Save key. The sign checks it with the MTA and finds the bus stops near your address.</p>
+      <p class="hint" id="bus-key-hint" hidden role="status" style="margin:0;color:var(--green)">✓ Key works and is saved on the sign.</p>
+      <p class="error" id="bus-error" hidden role="alert"></p>
+      <button type="button" class="ghost" id="bus-find" hidden style="margin-top:6px">Find bus stops near you</button>
+      <p class="hint" id="bus-pick" hidden style="margin:0">Tick the stops you use, then press Save at the bottom.</p>
       <div class="stations" id="bus-stops"></div>
       <button type="button" class="ghost" id="bus-check" hidden>Check next buses</button>
       <div id="bus-preview" aria-live="polite"></div>
@@ -379,22 +380,41 @@ function busSetting() {
   return { key: key || null, stops };
 }
 
-$("bus-key-show").onclick = () => {
-  const show = $("bus-key").type === "password";
-  $("bus-key").type = show ? "text" : "password"; $("bus-key-show").textContent = show ? "Hide" : "Show";
-};
+function showBusStops(found) {
+  const was = tickedBusIds();
+  found.forEach(s => { busStops[s.id] = s; });
+  renderBusStops(was);
+  $("bus-pick").hidden = !found.length;
+}
+
+$("bus-key-save").addEventListener("click", async () => {
+  $("bus-error").hidden = true;
+  const key = $("bus-key").value.trim();
+  if (!key) { $("bus-error").textContent = "Paste your key in the box first."; $("bus-error").hidden = false; return; }
+  $("bus-key-save").disabled = true; $("bus-key-save").textContent = "Checking…";
+  try {
+    const res = await api("/api/buses/key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) });
+    $("bus-key").value = "";
+    $("bus-key").placeholder = "Saved. Paste a new key only to replace it";
+    $("bus-key-hint").hidden = false; $("bus-key-help").hidden = true; $("bus-find").hidden = false;
+    showBusStops(res.stops);
+    if (!res.stops.length) { $("bus-error").textContent = "No bus stops within a 12-minute walk."; $("bus-error").hidden = false; }
+  } catch (err) {
+    $("bus-error").textContent = err.message; $("bus-error").hidden = false;
+  } finally {
+    $("bus-key-save").disabled = false; $("bus-key-save").textContent = "Save key";
+  }
+});
 
 $("bus-find").addEventListener("click", async () => {
   $("bus-error").hidden = true;
   if (!home) { $("bus-error").textContent = "Search your address first."; $("bus-error").hidden = false; return; }
-  const was = tickedBusIds();
   $("bus-find").disabled = true; $("bus-find").textContent = "Looking…";
   try {
     const found = await api("/api/buses/nearby", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...home, key: $("bus-key").value.trim() || null }) });
     if (!found.length) throw new Error("No bus stops within a 12-minute walk.");
-    found.forEach(s => { busStops[s.id] = s; });
-    renderBusStops(was);
+    showBusStops(found);
   } catch (err) {
     $("bus-error").textContent = err.message; $("bus-error").hidden = false;
   } finally {
@@ -415,7 +435,9 @@ $("bus-check").addEventListener("click", async () => {
 });
 
 function showSavedBuses(b) {
-  $("bus-key-hint").hidden = !(b && b.has_key);
+  const hasKey = !!(b && b.has_key);
+  $("bus-key-hint").hidden = !hasKey; $("bus-key-help").hidden = hasKey; $("bus-find").hidden = !hasKey;
+  if (hasKey) $("bus-key").placeholder = "Saved. Paste a new key only to replace it";
   (b && b.stops || []).forEach(s => { busStops[s.id] = { ...busStops[s.id], ...s }; });
   renderBusStops(new Set((b && b.stops || []).map(s => s.id)));
   $("bus-check").hidden = !(b && b.has_key && b.stops && b.stops.length);
