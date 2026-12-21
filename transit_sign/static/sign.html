@@ -14,11 +14,15 @@
   @font-face { font-family: "Doto"; font-weight: 900; font-display: block; src: url("/fonts/doto-latin-900-normal.woff2") format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 500; src: url("/fonts/barlow-condensed-latin-500-normal.woff2") format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url("/fonts/barlow-condensed-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Inter"; font-weight: 600; src: url("/fonts/inter-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Inter"; font-weight: 700; src: url("/fonts/inter-latin-700-normal.woff2") format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url("/fonts/barlow-condensed-latin-700-normal.woff2") format("woff2"); }
 </style>
 <style>
   :root {
-    --bg: #050403;
+    --bg: #000;
+    --case: #1c1c1c;      /* the metal housing around each display */
+    --sign: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;   /* station-sign lettering */
     --panel: #0c0906;
     --rule: #2a1a08;
     --led: #ffa21f;        /* the amber of MTA countdown clocks */
@@ -27,7 +31,9 @@
     --red: #ff4a2a;
     --green: #8dff4a;
     --blue: #7cc8ff;
-    --u: clamp(10px, min(1.35vw, 1.75vh), 22px);   /* one "row" unit; everything scales from it */
+    /* one "row" unit; everything scales from it. --fit shrinks it a little when that's what it
+       takes to show 3 trains each way on a small screen. */
+    --u: calc(clamp(10px, min(1.35vw, 1.75vh), 22px) * var(--fit, 1));
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); }
@@ -99,31 +105,46 @@
     align-content: start;
     font-size: var(--u);
   }
+  /* Each station is a platform display: a metal case, a black-and-white station sign on
+     top, then the LED panel with its unlit lamps faintly showing. */
   .station {
-    background: var(--panel);
-    border: 2px solid var(--rule);
-    border-radius: 6px;
-    padding: .8em 1em 1em;
-    box-shadow: inset 0 0 2.5em rgba(0,0,0,.9);
+    background: radial-gradient(circle, #160f05 32%, transparent 36%) 0 0 / 4px 4px, #000;
+    border: .35em solid var(--case);
+    border-radius: .3em;
+    box-shadow: 0 0 0 1px #000, 0 0 0 2px #2e2e2e;
+    padding: 0 0 .45em;
+    overflow: hidden;
   }
   .station h2 {
-    margin: 0 0 .6em; font-size: 1.35em; font-weight: 900;
-    display: flex; justify-content: space-between; align-items: baseline; gap: 1em;
+    /* NYC station signs: white lettering on black, under a thin white line */
+    margin: 0 0 .35em; padding: .55em .7em .3em;
+    background: linear-gradient(#000 0 .22em, #f2f2f2 .22em .34em, #000 .34em) #000;
+    color: #fff; font: 700 1.3em/1.15 var(--sign); letter-spacing: -.005em; text-transform: none;
+    text-shadow: none; -webkit-font-smoothing: antialiased;
+    display: flex; justify-content: space-between; align-items: center; gap: 1em;
   }
-  .station h2 .walk { font-size: .85em; color: var(--led-dim); white-space: nowrap; }
-  .dir + .dir { margin-top: .7em; padding-top: .6em; border-top: 1px dashed var(--rule); }
-  .dir-label { font-size: .95em; color: var(--led-dim); margin-bottom: .25em; }
+  .station h2 .lines { display: inline-flex; gap: .2em; }
+  .station h2 .lines .bullet { width: 1.3em; height: 1.3em; font-size: .78em; box-shadow: none; }
+  .station h2 .walk { font: 600 .72em/1 var(--sign); color: #a8a8a8; white-space: nowrap; }
+  .station h2 .badge { font: 700 .62em/1.2 var(--sign); text-transform: uppercase; letter-spacing: .02em; }
+  .dir { padding: 0 .8em; }
+  .dir + .dir { margin-top: .35em; padding-top: .3em; border-top: .2em solid var(--case); }
+  .dir-label {
+    display: flex; justify-content: space-between; gap: 1em;
+    font-size: .82em; line-height: 1.3; color: var(--led-dim); text-shadow: none;
+  }
 
   .row {
     display: grid;
-    grid-template-columns: 1.6em 2.1em 1fr auto;
-    align-items: center; gap: .55em;
-    font-size: 1.6em; line-height: 1.55;
+    grid-template-columns: 1.35em 1.9em 1fr auto;
+    align-items: center; gap: .5em;
+    font-size: 1.5em; line-height: 1.24;
     text-shadow: 0 0 .35em rgba(255,140,0,.5);
   }
+  .row + .row { border-top: 1px solid #1c1306; }
   .row .n { color: var(--led-dim); text-shadow: none; }
   .row .to { white-space: nowrap; overflow: hidden; text-overflow: clip; }
-  .row .eta { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .row .eta { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; min-width: 2.2em; }
   .row .eta small { font-size: .62em; margin-left: .2em; }
   .row.miss { color: var(--led-dim); text-shadow: none; }
   .row.miss .bullet { opacity: .5; }
@@ -210,7 +231,7 @@
            letter-spacing: .03em; -webkit-font-smoothing: antialiased; }
   .clear .board::after { display: none; }
   .clear * { text-shadow: none !important; }
-  .clear .row { font-size: 1.75em; }
+  .clear .row { font-size: 1.6em; }
   .clear .row .eta small { font-size: .7em; }
   .clear .dir-label, .clear .station h2 .walk, .clear .next .at { font-weight: 500; }
   .lite * { text-shadow: none !important; box-shadow: none !important; }
@@ -283,11 +304,22 @@ function renderHero(t) {
   $("hero").hidden = !parts.length && !bikes.length;
 }
 
-// Trains shown per direction: 3, or fewer when that wouldn't fit the screen.
-let perDir = 3;
+// Trains shown per direction: 3. On a small screen the lettering first shrinks a little to
+// make room (down to about three quarters); only if that isn't enough does it show 2.
+let perDir = 3, fit = 1;
 function fits() { return document.documentElement.scrollHeight <= innerHeight + 2; }
+function setFit(f) { fit = f; document.documentElement.style.setProperty("--fit", f); }
 
 function render() {
+  perDir = 3;
+  setFit(1);
+  draw();
+  if (innerWidth <= 700 || !data || $("stations").dataset.panel) return;   // a phone can scroll
+  while (!fits() && fit > 0.76) setFit(Math.round((fit - 0.04) * 100) / 100);
+  if (!fits()) { perDir = 2; draw(); }
+}
+
+function draw() {
   if (wifiMode === "hotspot") return;
   const noInternet = wifiMode === "online" && wifiDetail;   // on a network that isn't reaching the internet
   if (wifiMode === "connecting" || noInternet || (data && data.offline)) {
@@ -312,22 +344,25 @@ function render() {
   const leave = [];
   $("stations").innerHTML = data.stations.map(st => {
     const dirs = st.directions.map(d => {
-      const trains = d.trains
-        .map(tr => ({ ...tr, m: (tr.at - t) / 60 }))
-        .filter(tr => tr.m > -0.25)
-        .slice(0, perDir);
+      // Trains you'll make, after at most one you could make by hurrying (one due in at
+      // least 60% of the walk). Trains you can't reach even running aren't listed.
+      const all = d.trains.map(tr => ({ ...tr, m: (tr.at - t) / 60 })).filter(tr => tr.m > -0.25);
+      const rush = all.filter(tr => tr.m < st.walk_min && tr.m >= st.walk_min * 0.6).slice(-1);
+      let trains = [...rush, ...all.filter(tr => tr.m >= st.walk_min)].slice(0, perDir);
+      if (!trains.length) trains = all.slice(0, perDir);   // nothing reachable: show what's coming
       const first = trains.find(tr => tr.m >= st.walk_min);
       if (first) leave.push({ st, d, tr: first, leaveIn: Math.floor(first.m - st.walk_min) });
       const rows = trains.length ? trains.map((tr, i) => {
         const m = Math.max(0, Math.floor(tr.m));
-        const eta = tr.m < 1 ? "NOW" : `${m}<small>MIN</small>`;
+        const eta = tr.m < 1 ? "NOW" : `${m}`;   // minutes: the column is headed "Min"
         const cls = ["row", tr.m < st.walk_min ? "miss" : "", tr.m < 1 ? "now" : ""].join(" ");
         return `<div class="${cls}"><span class="n">${i + 1}.</span>${bullet(tr.route)}<span class="to">${esc(tr.to)}</span><span class="eta">${eta}</span></div>`;
       }).join("") : `<div class="empty">No trains scheduled</div>`;
-      return `<div class="dir"><div class="dir-label">To ${esc(d.label)}</div>${rows}</div>`;
+      return `<div class="dir"><div class="dir-label"><span>To ${esc(d.label)}</span><span>Min</span></div>${rows}</div>`;
     }).join("");
     const badge = st.alert ? `<span class="badge">${st.alert.routes.map(bullet).join("")}${esc(st.alert.label)}</span>` : "";
-    return `<section class="station"><h2><span class="title"><span>${esc(st.name)}</span>${badge}</span><span class="walk">${st.walk_min} min walk</span></h2>${dirs}</section>`;
+    const lines = `<span class="lines">${(st.routes || []).map(bullet).join("")}</span>`;
+    return `<section class="station"><h2><span class="title"><span>${esc(st.name)}</span>${lines}${badge}</span><span class="walk">${st.walk_min} min walk</span></h2>${dirs}</section>`;
   }).join("");
 
   renderHero(t);
@@ -352,10 +387,8 @@ function render() {
     tk.innerHTML = msg;
     tk.style.setProperty("--dur", `${Math.max(18, tk.textContent.length / 6)}s`);
   }
-  // On a wall screen everything must fit; a phone can scroll.
-  if (perDir > 2 && innerWidth > 700 && !fits()) { perDir--; render(); }
 }
-addEventListener("resize", () => { perDir = 3; render(); });
+addEventListener("resize", render);
 
 function tickClock() {
   const d = new Date((nowS()) * 1000);

@@ -160,7 +160,7 @@ def _direction(st: dict, stop_id: str, later: list[str]) -> str:
     return stop_id[-1]
 
 
-def board(now: Optional[float] = None, per_direction: int = 3, cfg: Optional[dict] = None,
+def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dict] = None,
           fetch=None, fetch_alerts=None, fetch_weather=None, fetch_citibike=None) -> dict:
     cfg = cfg or load_config()
     if not cfg:

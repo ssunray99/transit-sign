@@ -38,6 +38,9 @@ def fake_feed(name):
             _trip("L2", "L", [("L08N", m(16)), ("L10N", m(18)), ("L01N", m(32))]),
             _trip("L3", "L", [("L10S", m(5)), ("L29S", m(40))]),
             _trip("L4", "L", [("L08S", m(14)), ("L10S", m(16)), ("L29S", m(50))]),
+            _trip("L5", "L", [("L08N", m(27)), ("L10N", m(29)), ("L01N", m(43))]),
+            _trip("L6", "L", [("L08S", m(25)), ("L10S", m(27)), ("L29S", m(61))]),
+            _trip("L7", "L", [("L08S", m(36)), ("L10S", m(38)), ("L29S", m(70))]),
         ),
         "gtfs-g": _feed(_trip("G1", "G", [("G29N", m(9)), ("G22N", m(20))]),
                         _trip("G2", "G", [("G29S", m(11)), ("F27S", m(40))])),
@@ -137,7 +140,7 @@ def open_page(browser, base_url):
 
     def _open(path, phone=False, **ctx):
         size = {"width": 390, "height": 844} if phone else {"width": 1024, "height": 600}
-        context = browser.new_context(viewport=size, is_mobile=phone, accept_downloads=True, **ctx)
+        context = browser.new_context(viewport=ctx.pop("viewport", size), is_mobile=phone, accept_downloads=True, **ctx)
         page = context.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(base_url + path)
@@ -187,6 +190,34 @@ def test_board_fits_a_pi_screen_and_shows_everything(open_page):
     assert page.locator(".badge").first.inner_text().upper().endswith("DELAYS")
     ticker = page.locator("#ticker").inner_text().upper()
     assert "DELAYED IN BOTH DIRECTIONS" in ticker and "WHY: SIGNAL PROBLEMS" in ticker
+
+
+@pytest.mark.parametrize("w,h", [(1024, 600), (800, 480)])
+def test_board_shows_three_trains_each_way_on_a_pi_screen(open_page, w, h):
+    # 800x480 is the official 7" Raspberry Pi display.
+    configure(headline="L", headline_dir="N")
+    page = open_page("/?lite", viewport={"width": w, "height": h})
+    page.wait_for_selector("#next .line")
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 2")
+    lorimer = page.locator(".station", has_text="Lorimer St")
+    assert lorimer.locator(".dir").count() == 2
+    for d in range(2):
+        assert lorimer.locator(".dir").nth(d).locator(".row").count() == 3
+    # The station sign: name, its lines, walk time; the column of minutes is headed "Min".
+    assert lorimer.locator("h2 .lines .bullet").count() >= 1
+    assert lorimer.locator(".dir-label").first.inner_text().upper().endswith("MIN")
+
+
+def test_board_lists_trains_you_can_catch(open_page):
+    # Graham Av (L10) at a 9-minute walk: the 5-minute train is out of reach, the
+    # 6-minute one is worth a run (over 60% of the walk), and then come trains you'll make.
+    board.save_config({"home": HOME, "stations": [{"stop_id": "L10", "walk_min": 9}]})
+    page = open_page("/?lite")
+    page.wait_for_selector(".station .row")
+    to_manhattan = page.locator(".dir").nth(0).locator(".row .eta").all_inner_texts()
+    assert [int(x) for x in to_manhattan] in ([5, 17, 28], [6, 18, 29])
+    assert "miss" in page.locator(".dir").nth(0).locator(".row").first.get_attribute("class")
+    assert "miss" not in page.locator(".dir").nth(0).locator(".row").nth(1).get_attribute("class")
 
 
 def test_board_on_a_phone_has_no_sideways_scroll(open_page):
