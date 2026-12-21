@@ -354,6 +354,21 @@ def test_board_shows_a_small_version_tag(open_page):
     assert page.locator("#ver").inner_text().startswith("v" + v["commit"])
 
 
+def test_version_tag_uses_the_local_date(open_page):
+    """The tag's date is when the version was made, in the viewer's own time zone (a late
+    evening in New York is already the next day in UTC)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    configure()
+    v = app_mod.running_version()
+    if not v["commit"]:
+        pytest.skip("not a git checkout")
+    page = open_page("/?lite", timezone_id="America/New_York", locale="en-US")
+    page.wait_for_function("document.getElementById('ver').textContent.startsWith('v')")
+    local = datetime.fromtimestamp(v["time"], ZoneInfo("America/New_York"))
+    assert page.locator("#ver").inner_text() == f"v{v['commit']} · {local.strftime('%b')} {local.day}"
+
+
 def test_sign_explains_a_network_without_internet_with_a_qr_code(open_page, monkeypatch):
     configure()
     monkeypatch.setattr(app_mod, "_lan_ip", lambda: "192.168.1.23")

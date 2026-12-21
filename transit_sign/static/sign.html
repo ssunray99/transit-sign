@@ -433,7 +433,7 @@ async function poll() {
     document.body.classList.toggle("clear", urlClear || data.style === "clear");
     const v = data.version;
     $("ver").textContent = v && v.commit
-      ? `v${v.commit} · ${new Date(v.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "";
+      ? `v${v.commit} · ${(v.time ? new Date(v.time * 1000) : new Date(v.date + "T12:00:00")).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "";
     const w = data.weather;
     $("wx").innerHTML = w ? [
       `${w.temp}°`,

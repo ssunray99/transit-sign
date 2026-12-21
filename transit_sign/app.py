@@ -187,11 +187,12 @@ def running_version() -> dict:
 def version() -> dict:
     """The installed version, from git: {"commit": "a3c7cc0", "date": "2026-11-28"}."""
     try:
-        out = subprocess.run(["git", "-C", str(board.ROOT), "log", "-1", "--format=%h %cs"],
+        out = subprocess.run(["git", "-C", str(board.ROOT), "log", "-1", "--format=%h %cs %ct"],
                              capture_output=True, text=True, timeout=5, check=True).stdout.split()
-        return {"commit": out[0], "date": out[1]}
+        # date: in UTC, as git records it; time: seconds, so pages can show the local date
+        return {"commit": out[0], "date": out[1], "time": int(out[2])}
     except (OSError, subprocess.SubprocessError, IndexError):
-        return {"commit": None, "date": None}
+        return {"commit": None, "date": None, "time": None}
 
 
 @app.get("/api/version")

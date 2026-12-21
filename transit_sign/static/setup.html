@@ -353,11 +353,13 @@ $("save").addEventListener("click", async () => {
 });
 
 // ---- software version and "Update now" ----
-const fmtDate = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+// The version's date in this phone's own time zone (v.time); older signs send only v.date.
+const fmtDate = (d, t) => (t ? new Date(t * 1000) : new Date(d + "T12:00:00"))
+  .toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 async function showVersion() {
   try {
     const v = await api("/api/version");
-    $("version").textContent = v.commit ? `Version ${v.commit} · ${fmtDate(v.date)}` : "Version unknown";
+    $("version").textContent = v.commit ? `Version ${v.commit} · ${fmtDate(v.date, v.time)}` : "Version unknown";
     const last = v.last_update;
     if (last && last.message && !$("update").disabled) {
       const when = new Date(last.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -380,7 +382,7 @@ $("update").addEventListener("click", async () => {
     try { v = await api("/api/version"); } catch { return; }   // the app restarts while updating
     if (v.commit && v.commit !== before) {
       clearInterval(timer);
-      $("version").textContent = `Version ${v.commit} · ${fmtDate(v.date)}`;
+      $("version").textContent = `Version ${v.commit} · ${fmtDate(v.date, v.time)}`;
       $("update-status").textContent = "✓ Updated. The sign is restarting with the new version.";
       $("update").disabled = false;
     } else if (!v.update_pending && Date.now() - started > 15000) {
@@ -433,7 +435,7 @@ async function loadStatus() {
     rows.push([src.name, src.state === "off" ? "– Turned off" : `${mark} Updated ${ago(src.age_s)}`]);
   }
   const v = st.version || {};
-  rows.push(["Sign version", v.commit ? `${v.commit} · ${fmtDate(v.date)}` : "unknown"]);
+  rows.push(["Sign version", v.commit ? `${v.commit} · ${fmtDate(v.date, v.time)}` : "unknown"]);
   if (st.sign_update) rows.push(["Last sign update", `${when(st.sign_update.at)}: ${st.sign_update.message}`]);
   rows.push(["System updates", st.os_update ? `${when(st.os_update.at)}: ${st.os_update.message}` : `Not run yet. Next: ${nextOsUpdate()}.`]);
   const d = st.device;
