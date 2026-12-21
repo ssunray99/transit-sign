@@ -67,7 +67,7 @@
   header .clock { font-size: 1.25em; font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 .35em rgba(255,140,0,.55); }
   header .clock .sec { color: var(--led-dim); }
   /* the installed version, small and dim: shows at a glance whether an update arrived */
-  header .ver { font-size: .62em; color: var(--led-dim); white-space: nowrap; text-shadow: none; align-self: center; text-transform: none; }
+  header .ver { font: 500 .5em/1 -apple-system, "Segoe UI", Roboto, "DejaVu Sans", sans-serif; letter-spacing: .02em; color: var(--led-dim); opacity: .55; white-space: nowrap; text-shadow: none; align-self: center; text-transform: none; }
   @media (max-width: 760px) { header .ver { display: none; } }
   header .where { flex: 0 1 auto; min-width: 0; }
   header .wx {
