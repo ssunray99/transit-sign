@@ -23,7 +23,7 @@
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   /* fields scrolled to (by tapping or the keyboard) stay clear of the Save bar pinned to the bottom */
-  input, select, label.check { scroll-margin-bottom: 140px; }
+  input, select, label.check, button, summary { scroll-margin-bottom: 140px; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -66,7 +66,7 @@
 
   .namebox { margin-top: 12px; display: grid; gap: 6px; }
   .namebox label { font-size: 14px; color: var(--muted); }
-  .extras { display: grid; gap: 6px; min-width: 0; }
+  .extras { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
   .extras > label { font-size: 14px; color: var(--muted); }
   select {
     width: 100%; max-width: 100%; min-width: 0;
@@ -92,6 +92,16 @@
     width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center;
     font: 700 13px/1 "Helvetica Neue", Helvetica, Arial, sans-serif;
   }
+  .route-pill {
+    display: inline-block; padding: 3px 7px; border-radius: 6px; background: #0039a6; color: #fff;
+    font: 700 13px/1.1 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  .bus-key { display: flex; gap: 8px; }
+  .bus-key input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--card);
+    border: 1.5px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .bus-next { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+  .bus-next b { color: var(--text); }
+  .extras a { color: var(--amber); }
   .walk { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; white-space: nowrap; }
   .walk input {
     width: 3.2em; font: inherit; font-size: 16px; text-align: center; color: var(--text);
@@ -171,6 +181,23 @@
       <p class="hint" style="margin:4px 0 12px">Shows when to leave for the next train you can catch, in each direction.</p>
       <label class="check"><input type="checkbox" id="citibike" checked> Citi Bike: bikes and docks nearest you</label>
       <label class="check"><input type="checkbox" id="clear"> Clear lettering: a solid typeface instead of LED dots, easier to read from a distance</label>
+    </div>
+    <div class="extras" id="buses">
+      <h2 style="margin-top:22px"><span class="num">4</span> Buses (optional)</h2>
+      <p class="hint" style="margin:0 0 6px">Pick bus stops now; they'll be ready for when buses are added to the board. Buses need a free MTA Bus Time key:
+        <a href="https://register.developer.obanyc.com/" target="_blank" rel="noopener">request one here</a> and it arrives by email
+        (<a href="https://bustime.mta.info/developers" target="_blank" rel="noopener">more about Bus Time</a>).</p>
+      <label for="bus-key">Bus Time key</label>
+      <div class="bus-key">
+        <input type="password" id="bus-key" autocomplete="off" spellcheck="false" placeholder="Paste your key">
+        <button type="button" class="ghost" id="bus-key-show">Show</button>
+      </div>
+      <p class="hint" id="bus-key-hint" hidden style="margin:0">A key is saved. Leave this blank to keep it.</p>
+      <button type="button" class="ghost" id="bus-find" style="margin-top:6px">Find bus stops near you</button>
+      <p class="error" id="bus-error" hidden></p>
+      <div class="stations" id="bus-stops"></div>
+      <button type="button" class="ghost" id="bus-check" hidden>Check next buses</button>
+      <div id="bus-preview" aria-live="polite"></div>
     </div>
   </section>
 
@@ -259,7 +286,7 @@ function headlineSetting(v) {
 
 function headlineChoices() {
   const sel = $("headline"), was = sel.value || sel.dataset.want || "auto";
-  const ticked = [...document.querySelectorAll("label.station input[type=checkbox]:checked")].map(c => c.value);
+  const ticked = [...document.querySelectorAll("#stations label.station input[type=checkbox]:checked")].map(c => c.value);
   const all = ticked.flatMap(id => nearRoutes[id] || []);
   const lines = [...new Set(all)].sort((a, b) => (isNaN(a) - isNaN(b)) || a.localeCompare(b));
   // Same rule as the sign: the line serving the most of your stations, first listed on a tie.
@@ -325,8 +352,73 @@ $("search").addEventListener("submit", async e => {
   }
 });
 
+// ---- buses: chosen and saved here, not shown on the board yet ----
+const DIR = { N: "northbound", S: "southbound", E: "eastbound", W: "westbound", NE: "northeast", NW: "northwest", SE: "southeast", SW: "southwest" };
+let busStops = {};  // stop code -> {id, name, direction, routes, walk_min?}
+
+function renderBusStops(ticked) {
+  const list = Object.values(busStops).sort((a, b) => (a.walk_min ?? 99) - (b.walk_min ?? 99));
+  $("bus-stops").innerHTML = list.map(s => `<label class="station">
+      <input type="checkbox" value="${esc(s.id)}" ${ticked.has(s.id) ? "checked" : ""}>
+      <span><span class="st-name">${esc(s.name)}</span>${s.direction ? ` <span class="hint" style="margin:0">${esc(DIR[s.direction] || s.direction)}</span>` : ""}
+        <span class="bullets">${s.routes.map(r => `<span class="route-pill">${esc(r)}</span>`).join("")}</span></span>
+      <span class="walk">${s.walk_min != null ? `${s.walk_min} min` : ""}</span>
+    </label>`).join("");
+}
+const tickedBusIds = () => new Set([...$("bus-stops").querySelectorAll("input:checked")].map(c => c.value));
+
+function busSetting() {
+  const ids = tickedBusIds();
+  const stops = Object.values(busStops).filter(s => ids.has(s.id))
+    .map(s => ({ id: s.id, name: s.name.slice(0, 80), direction: s.direction || "", routes: s.routes.slice(0, 12) }));
+  const key = $("bus-key").value.trim();
+  return { key: key || null, stops };
+}
+
+$("bus-key-show").onclick = () => {
+  const show = $("bus-key").type === "password";
+  $("bus-key").type = show ? "text" : "password"; $("bus-key-show").textContent = show ? "Hide" : "Show";
+};
+
+$("bus-find").addEventListener("click", async () => {
+  $("bus-error").hidden = true;
+  if (!home) { $("bus-error").textContent = "Search your address first."; $("bus-error").hidden = false; return; }
+  const was = tickedBusIds();
+  $("bus-find").disabled = true; $("bus-find").textContent = "Looking…";
+  try {
+    const found = await api("/api/buses/nearby", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...home, key: $("bus-key").value.trim() || null }) });
+    if (!found.length) throw new Error("No bus stops within a 12-minute walk.");
+    found.forEach(s => { busStops[s.id] = s; });
+    renderBusStops(was);
+  } catch (err) {
+    $("bus-error").textContent = err.message; $("bus-error").hidden = false;
+  } finally {
+    $("bus-find").disabled = false; $("bus-find").textContent = "Find bus stops near you";
+  }
+});
+
+$("bus-check").addEventListener("click", async () => {
+  $("bus-preview").innerHTML = `<p class="bus-next">Checking…</p>`;
+  try {
+    const res = await api("/api/buses");
+    if (!res.configured) { $("bus-preview").innerHTML = `<p class="bus-next">Save a key and at least one stop first.</p>`; return; }
+    $("bus-preview").innerHTML = res.stops.map(s => `<p class="bus-next"><b>${esc(s.name)}</b>: ` +
+      (s.error ? `<span class="error">${esc(s.error)}</span>` : s.arrivals.length ? s.arrivals.slice(0, 3).map(a => `${esc(a.route)} ${a.min <= 0 ? "now" : a.min + " min"}`).join(" · ") : "no buses due") + `</p>`).join("");
+  } catch (err) {
+    $("bus-preview").innerHTML = `<p class="error">${esc(err.message)}</p>`;
+  }
+});
+
+function showSavedBuses(b) {
+  $("bus-key-hint").hidden = !(b && b.has_key);
+  (b && b.stops || []).forEach(s => { busStops[s.id] = { ...busStops[s.id], ...s }; });
+  renderBusStops(new Set((b && b.stops || []).map(s => s.id)));
+  $("bus-check").hidden = !(b && b.has_key && b.stops && b.stops.length);
+}
+
 $("save").addEventListener("click", async () => {
-  const picked = [...document.querySelectorAll("label.station")].filter(l => l.querySelector("input[type=checkbox]").checked);
+  const picked = [...document.querySelectorAll("#stations label.station")].filter(l => l.querySelector("input[type=checkbox]").checked);
   if (!picked.length) { $("status").textContent = "Tick at least one station."; return; }
   if (picked.length > 8) { $("status").textContent = "Pick up to 8 stations."; return; }
   const stations = picked.map(l => {
@@ -339,8 +431,10 @@ $("save").addEventListener("click", async () => {
     const res = await api("/api/config", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ home: { label: ($("label").value.trim() || "Departures").slice(0, 40), ...home }, stations,
         ...headlineSetting($("headline").value),
-        citibike: $("citibike").checked, style: $("clear").checked ? "clear" : "led" }) });
+        citibike: $("citibike").checked, style: $("clear").checked ? "clear" : "led", buses: busSetting() }) });
     existing = res.config;
+    $("bus-key").value = "";
+    showSavedBuses(res.config.buses);
     $("status").textContent = "";
     $("done").hidden = false; $("done").scrollIntoView({ behavior: "smooth", block: "center" });
   } catch (err) {
@@ -477,6 +571,7 @@ $("import-file").addEventListener("change", async e => {
         : !existing.headline ? "off" : existing.headline + (existing.headline_dir ? ":" + existing.headline_dir : "");
       $("citibike").checked = existing.citibike !== false;
       $("clear").checked = existing.style === "clear";
+      showSavedBuses(existing.buses);
       const h = existing.home;
       $("label").value = h.label;
       $("q").placeholder = "Search a new address to move the sign";

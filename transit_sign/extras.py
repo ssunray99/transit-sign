@@ -243,3 +243,92 @@ def citibike_near(info: dict, status: dict, walk, limit: int = 2, max_walk: floa
         })
     out.sort(key=lambda d: d["_w"])
     return [{k: v for k, v in d.items() if k != "_w"} for d in out[:limit]]
+
+
+# ---- buses (MTA Bus Time; needs a free key) ----------------------------------
+# Not shown on the board yet: the setup page finds stops and saves them, and
+# bus_arrivals() is ready for when the board shows buses.
+
+BUSTIME = "https://bustime.mta.info"
+BUSTIME_KEY_PAGE = "https://register.developer.obanyc.com/"
+BUS_TTL_S = 30
+
+
+def _tidy_stop_name(name: str) -> str:
+    """'MARCY AV/METROPOLITAN AV' -> 'Marcy Av / Metropolitan Av'"""
+    words = []
+    for w in name.replace("/", " / ").split():
+        words.append(w.lower() if any(c.isdigit() for c in w) else w.capitalize())
+    return " ".join(words)
+
+
+def bus_stops_near(lat: float, lon: float, key: str, walk) -> list[dict]:
+    """Bus stops within a 12-minute walk, closest first, with their routes.
+    `walk(lat, lon)` gives minutes on foot."""
+    try:
+        r = httpx.get(f"{BUSTIME}/api/where/stops-for-location.json", timeout=15, headers={"User-Agent": USER_AGENT},
+                      params={"lat": lat, "lon": lon, "latSpan": 0.012, "lonSpan": 0.016, "key": key})
+        r.raise_for_status()
+    except httpx.HTTPError as e:   # the key is in the request address: never echo it
+        raise ValueError(f"Bus Time didn't answer ({e.__class__.__name__}).") from None
+    body = r.json()
+    if not isinstance(body, dict) or body.get("code") != 200 or not body.get("data"):
+        raise ValueError("Bus Time didn't accept that key, or didn't answer.")
+    out = []
+    for s in body["data"].get("stops", []):
+        w = walk(s["lat"], s["lon"])
+        if w > 12:
+            continue
+        out.append({"id": str(s.get("code") or s["id"].split("_")[-1]), "name": _tidy_stop_name(s.get("name", "")),
+                    "direction": s.get("direction", ""), "walk_min": max(1, round(w)),
+                    "routes": sorted({rt.get("shortName", "") for rt in s.get("routes", []) if rt.get("shortName")})})
+    out.sort(key=lambda s: s["walk_min"])
+    return out[:20]
+
+
+def _first(v):
+    return v[0] if isinstance(v, list) and v else (v if isinstance(v, str) else "")
+
+
+def _parse_time(s: Optional[str]) -> Optional[float]:
+    if not s:
+        return None
+    try:
+        return datetime.fromisoformat(s).timestamp()
+    except ValueError:
+        return None
+
+
+def parse_bus_visits(body: dict, now: float) -> list[dict]:
+    """One stop's SIRI StopMonitoring reply -> [{"route", "to", "at", "min", "away"}], soonest first."""
+    delivery = body["Siri"]["ServiceDelivery"]["StopMonitoringDelivery"][0]
+    if delivery.get("ErrorCondition"):
+        raise ValueError((delivery["ErrorCondition"].get("Description") or "Bus Time error"))
+    out = []
+    for visit in delivery.get("MonitoredStopVisit", []):
+        j = visit.get("MonitoredVehicleJourney", {})
+        call = j.get("MonitoredCall", {})
+        # Expected (live) time first; the timetable time only when there's no live one.
+        at = _parse_time(call.get("ExpectedArrivalTime")) or _parse_time(call.get("ExpectedDepartureTime")) \
+            or _parse_time(call.get("AimedArrivalTime"))
+        if at is None or at < now - 30 or at > now + 90 * 60:
+            continue
+        out.append({"route": _first(j.get("PublishedLineName")) or _first(j.get("LineRef")).split("_")[-1],
+                    "to": _first(j.get("DestinationName")), "at": int(at), "min": max(0, int((at - now) // 60)),
+                    "away": call.get("ArrivalProximityText") or ""})
+    return sorted(out, key=lambda b: b["at"])
+
+
+def bus_arrivals(stop_ids: list[str], key: str, now: Optional[float] = None) -> dict:
+    """{stop_id: [arrivals]} for the saved stops (cached 30 s each); a failed stop maps to {"error": ...}."""
+    now = now or time.time()
+    out = {}
+    for sid in stop_ids:
+        try:
+            body = _get_json(f"bus:{sid}", f"{BUSTIME}/api/siri/stop-monitoring.json", BUS_TTL_S,
+                             {"MonitoringRef": sid, "version": 2, "MaximumStopVisits": 6, "key": key})
+            out[sid] = parse_bus_visits(body, now)
+        except Exception as e:  # noqa: BLE001
+            msg = (str(e) or e.__class__.__name__).replace(key, "…") if key else str(e)
+            out[sid] = {"error": msg[:200]}   # the key is part of the request address: never echo it
+    return out

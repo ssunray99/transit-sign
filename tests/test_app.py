@@ -158,3 +158,99 @@ def test_fonts_are_served_by_the_sign(client):
     for f in ("doto-latin-900-normal.woff2", "barlow-condensed-latin-600-normal.woff2"):
         r = client.get(f"/fonts/{f}")
         assert r.status_code == 200 and len(r.content) > 1000
+
+
+# ---- buses: set up and saved, not on the board yet ----
+
+BUS_KEY = "secret-key-123"
+
+
+def _setup_home(client):
+    r = client.post("/api/config", json={"home": {"label": "Home", "lat": 40.7173, "lon": -73.9569},
+                                         "stations": [{"stop_id": "L08"}]})
+    assert r.status_code == 200
+
+
+def test_bus_settings_are_saved_but_the_key_never_comes_back(client):
+    _setup_home(client)
+    stop = {"id": "302287", "name": "Bedford Av / N 7 St", "direction": "S", "routes": ["B62"]}
+    r = client.post("/api/config", json={"home": {"label": "Home", "lat": 40.7173, "lon": -73.9569},
+                                         "stations": [{"stop_id": "L08"}], "buses": {"key": BUS_KEY, "stops": [stop]}})
+    assert r.status_code == 200 and BUS_KEY not in r.text
+    assert r.json()["config"]["buses"] == {"has_key": True, "stops": [stop]}
+    assert board.load_config()["buses"]["key"] == BUS_KEY
+
+    info = client.get("/api/setup-info")
+    assert BUS_KEY not in info.text and info.json()["config"]["buses"]["has_key"] is True
+
+    # Saving again without a key keeps the saved one; leaving buses out keeps everything.
+    client.post("/api/config", json={"home": {"label": "Home", "lat": 40.7173, "lon": -73.9569},
+                                     "stations": [{"stop_id": "L08"}], "buses": {"stops": []}})
+    assert board.load_config()["buses"] == {"key": BUS_KEY, "stops": []}
+    client.post("/api/config", json={"home": {"label": "Home", "lat": 40.7173, "lon": -73.9569},
+                                     "stations": [{"stop_id": "L08"}]})
+    assert board.load_config()["buses"]["key"] == BUS_KEY
+    # An empty key and no stops removes buses altogether.
+    client.post("/api/config", json={"home": {"label": "Home", "lat": 40.7173, "lon": -73.9569},
+                                     "stations": [{"stop_id": "L08"}], "buses": {"key": "", "stops": []}})
+    assert "buses" not in board.load_config()
+
+    # Buses aren't on the board yet.
+    assert "buses" not in client.get("/api/arrivals").json()
+
+
+def test_bus_stop_codes_are_checked(client):
+    _setup_home(client)
+    r = client.post("/api/config", json={"home": {"label": "Home", "lat": 40.7173, "lon": -73.9569},
+                                         "stations": [{"stop_id": "L08"}],
+                                         "buses": {"key": "k", "stops": [{"id": "../etc"}]}})
+    assert r.status_code == 422
+
+
+def test_bus_backup_keeps_the_key(client):
+    _setup_home(client)
+    client.post("/api/config", json={"home": {"label": "Home", "lat": 40.7173, "lon": -73.9569},
+                                     "stations": [{"stop_id": "L08"}],
+                                     "buses": {"key": BUS_KEY, "stops": [{"id": "302287", "routes": ["B62"]}]}})
+    backup = client.get("/api/config/export").json()
+    assert backup["buses"]["key"] == BUS_KEY
+    r = client.post("/api/config/import", json=backup)
+    assert r.status_code == 200 and BUS_KEY not in r.text
+    assert board.load_config()["buses"]["key"] == BUS_KEY
+
+
+def test_bus_stop_search_and_preview(client, monkeypatch):
+    from transit_sign import extras
+    # No key yet: ask for one.
+    r = client.post("/api/buses/nearby", json={"lat": 40.7173, "lon": -73.9569})
+    assert r.status_code == 400 and "key" in r.json()["detail"]
+    assert client.get("/api/buses").json() == {"configured": False}
+
+    seen = {}
+    def fake_near(lat, lon, key, walk):
+        seen["key"] = key
+        return [{"id": "302287", "name": "Bedford Av / N 7 St", "direction": "S", "walk_min": round(walk(lat, lon)) + 2,
+                 "routes": ["B62"]}]
+    monkeypatch.setattr(extras, "bus_stops_near", fake_near)
+    r = client.post("/api/buses/nearby", json={"lat": 40.7173, "lon": -73.9569, "key": "typed"})
+    assert r.status_code == 200 and r.json()[0]["walk_min"] == 2 and seen["key"] == "typed"
+
+    def failing(*_a):
+        raise ValueError("Bus Time didn't accept that key, or didn't answer.")
+    monkeypatch.setattr(extras, "bus_stops_near", failing)
+    r = client.post("/api/buses/nearby", json={"lat": 40.7173, "lon": -73.9569, "key": "typed"})
+    assert r.status_code == 502 and "didn't accept" in r.json()["detail"]
+
+    _setup_home(client)
+    client.post("/api/config", json={"home": {"label": "Home", "lat": 40.7173, "lon": -73.9569},
+                                     "stations": [{"stop_id": "L08"}],
+                                     "buses": {"key": BUS_KEY, "stops": [{"id": "302287", "name": "Bedford Av"},
+                                                                         {"id": "305000", "name": "Elsewhere"}]}})
+    monkeypatch.setattr(extras, "bus_arrivals", lambda ids, key: {
+        "302287": [{"route": "B62", "to": "Downtown Brooklyn", "at": 0, "min": 4, "away": "2 stops away"}],
+        "305000": {"error": "No such stop"}})
+    got = client.get("/api/buses").json()
+    assert got["configured"] and got["stops"][0]["arrivals"][0]["route"] == "B62"
+    assert got["stops"][1] == {"id": "305000", "name": "Elsewhere", "direction": "", "routes": [],
+                               "arrivals": [], "error": "No such stop"}
+    assert BUS_KEY not in client.get("/api/buses").text

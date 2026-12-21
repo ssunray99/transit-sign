@@ -138,3 +138,69 @@ def test_board_has_headline_and_citibike_and_survives_citibike_failure():
     b = board.board(now=NOW, cfg=cfg, fetch=lambda f: parse_feed(b""))  # Citi Bike offline (conftest)
     assert b["headline"] == "L" and b["citibike"] == [] and b["errors"] == []
     assert b["stations"][0]["routes"] == ["L"]
+
+
+# ---- buses (MTA Bus Time) ----
+
+def _visit(line, dest, expected=None, aimed=None, away=""):
+    call = {"ArrivalProximityText": away}
+    if expected:
+        call["ExpectedArrivalTime"] = expected
+    if aimed:
+        call["AimedArrivalTime"] = aimed
+    return {"MonitoredVehicleJourney": {"PublishedLineName": [line], "DestinationName": [dest], "MonitoredCall": call}}
+
+
+def test_bus_arrivals_parse_live_then_timetable_times():
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 21, 17, 0, tzinfo=timezone.utc).timestamp()
+    body = {"Siri": {"ServiceDelivery": {"StopMonitoringDelivery": [{"MonitoredStopVisit": [
+        _visit("B62", "QUEENS PLAZA", expected="2026-12-21T12:09:30-05:00", away="3 stops away"),
+        _visit("Q59", "RIDGEWOOD", expected="2026-12-21T12:00:40-05:00", away="approaching"),
+        _visit("B62", "DOWNTOWN", aimed="2026-12-21T12:20:00-05:00"),            # timetable only
+        _visit("B62", "LONG GONE", expected="2026-12-21T11:50:00-05:00"),        # already left
+        _visit("B62", "TOMORROW", expected="2026-12-22T12:00:00-05:00"),         # too far ahead
+    ]}]}}}
+    got = extras.parse_bus_visits(body, now)
+    assert [(b["route"], b["to"], b["min"], b["away"]) for b in got] == [
+        ("Q59", "RIDGEWOOD", 0, "approaching"), ("B62", "QUEENS PLAZA", 9, "3 stops away"), ("B62", "DOWNTOWN", 20, "")]
+
+
+def test_bus_errors_never_show_the_key(monkeypatch):
+    import httpx
+    key = "very-secret-key"
+
+    def boom(url, params=None, **_k):
+        raise httpx.ConnectError(f"failed {url}?key={params['key']}")
+    monkeypatch.setattr(extras.httpx, "get", boom)
+    try:
+        extras.bus_stops_near(40.7, -73.9, key, lambda la, lo: 3)
+        raise AssertionError("should fail")
+    except ValueError as e:
+        assert key not in str(e)
+    got = extras.bus_arrivals(["999001"], key, now=0)
+    assert "error" in got["999001"] and key not in got["999001"]["error"]
+
+
+def test_bus_stops_near_lists_close_stops_with_routes(monkeypatch):
+    class R:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"code": 200, "data": {"stops": [
+                {"code": "302287", "id": "MTA_302287", "name": "BEDFORD AV/N 7 ST", "direction": "S", "lat": 1, "lon": 1,
+                 "routes": [{"shortName": "B62"}, {"shortName": "B32"}]},
+                {"code": "300000", "id": "MTA_300000", "name": "FAR AWAY", "direction": "N", "lat": 2, "lon": 2,
+                 "routes": [{"shortName": "B24"}]}]}}
+    monkeypatch.setattr(extras.httpx, "get", lambda *a, **k: R())
+    got = extras.bus_stops_near(0, 0, "k", lambda la, lo: 4 if la == 1 else 20)
+    assert got == [{"id": "302287", "name": "Bedford Av / N 7 St", "direction": "S", "walk_min": 4, "routes": ["B32", "B62"]}]
+
+    class Bad(R):
+        def json(self):
+            return {"code": 401, "data": None}
+    monkeypatch.setattr(extras.httpx, "get", lambda *a, **k: Bad())
+    try:
+        extras.bus_stops_near(0, 0, "k", lambda la, lo: 4)
+        raise AssertionError("should fail")
+    except ValueError as e:
+        assert "key" in str(e)

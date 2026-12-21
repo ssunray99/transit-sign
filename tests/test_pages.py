@@ -419,3 +419,49 @@ def test_lettering_comes_from_the_sign_itself(open_page, base_url):
     page.wait_for_function("document.fonts.check('900 16px Doto')")
     assert page.evaluate("document.fonts.check('900 16px Doto')")
     assert not [u for u in outside if "font" in u], outside
+
+
+def test_buses_are_set_up_on_the_setup_page_but_not_shown_on_the_board(open_page, monkeypatch):
+    configure()
+    keys = []
+
+    def fake_bus_stops(lat, lon, key, walk):
+        keys.append(key)
+        return [{"id": "302287", "name": "Lorimer St / Metropolitan Av", "direction": "E", "walk_min": 2, "routes": ["Q54", "Q59"]},
+                {"id": "302300", "name": "Union Av / Grand St", "direction": "N", "walk_min": 5, "routes": ["B24"]}]
+    monkeypatch.setattr(extras, "bus_stops_near", fake_bus_stops)
+    monkeypatch.setattr(extras, "bus_arrivals", lambda ids, key: {
+        i: [{"route": "Q59", "to": "Ridgewood", "at": 0, "min": 3, "away": "approaching"}] for i in ids})
+
+    page = open_page("/setup", phone=True)
+    page.wait_for_selector("#stations label.station")
+    assert no_sideways_scroll(page)
+    page.click("#bus-find")
+    page.wait_for_selector("#bus-error:not([hidden])")
+    assert "key" in page.text_content("#bus-error")
+
+    page.fill("#bus-key", "my-bus-key")
+    page.click("#bus-key-show")
+    assert page.get_attribute("#bus-key", "type") == "text"
+    page.click("#bus-find")
+    page.wait_for_selector("#bus-stops label.station")
+    assert keys == ["my-bus-key"] and "Q59" in page.text_content("#bus-stops")
+    assert no_sideways_scroll(page)
+    page.check("#bus-stops input[value='302287']")
+    page.click("#save")
+    page.wait_for_selector("#done:not([hidden])")
+
+    cfg = board.load_config()
+    assert cfg["buses"]["key"] == "my-bus-key" and [s["id"] for s in cfg["buses"]["stops"]] == ["302287"]
+    assert len(cfg["stations"]) == len(STATIONS)        # bus stops never end up as subway stations
+    assert page.input_value("#bus-key") == ""            # the key isn't kept on the page
+    page.click("#bus-check")
+    page.wait_for_function("document.getElementById('bus-preview').textContent.includes('Q59 3 min')")
+
+    # Next visit: the saved stop is ticked, the key is only "saved", and the board has no buses yet.
+    page2 = open_page("/setup", phone=True)
+    page2.wait_for_selector("#bus-stops input[value='302287']:checked")
+    assert page2.is_visible("#bus-key-hint") and "my-bus-key" not in page2.content()
+    board_page = open_page("/")
+    board_page.wait_for_selector(".station")
+    assert "Q59" not in board_page.text_content("body")

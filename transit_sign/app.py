@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import board, status
+from . import board, extras, status
 
 STATIC = Path(__file__).resolve().parent / "static"
 GEOSEARCH = "https://geosearch.planninglabs.nyc/v2/search"  # NYC's free address search, no key
@@ -85,6 +85,15 @@ def setup_urls(request: Request) -> list[str]:
     return urls
 
 
+def public_config(cfg: dict) -> dict:
+    """Settings as the setup page sees them: never hand the Bus Time key back out, since
+    any phone on the same Wi-Fi can open the setup page. (The settings backup keeps it.)"""
+    if cfg and "buses" in cfg:
+        b = cfg["buses"] or {}
+        cfg = {**cfg, "buses": {"has_key": bool(b.get("key")), "stops": b.get("stops", [])}}
+    return cfg
+
+
 @app.get("/api/setup-info")
 def setup_info(request: Request):
     cfg = board.load_config()
@@ -93,7 +102,7 @@ def setup_info(request: Request):
         for st in cfg["stations"]:
             full = board.expand_station(st)
             stations.append({**st, "name": full["name"], "routes": full["routes"]})
-        cfg = {**cfg, "stations": stations}
+        cfg = public_config({**cfg, "stations": stations})
     routes = {r: {"bg": bg, "fg": fg} for r, (bg, fg) in board.ROUTE_COLORS.items()}
     return {"urls": setup_urls(request), "config": cfg, "routes": routes, "locked": board.settings_locked()}
 
@@ -160,6 +169,19 @@ class HomeIn(BaseModel):
     lon: float
 
 
+class BusStopIn(BaseModel):
+    id: str = Field(pattern=r"^[0-9]{1,10}$")      # Bus Time stop code, e.g. "302287"
+    name: str = Field(default="", max_length=80)
+    direction: str = Field(default="", max_length=3)
+    routes: list[str] = Field(default_factory=list, max_length=12)
+
+
+class BusesIn(BaseModel):
+    # key: None keeps the saved key (the page never gets it back); "" removes it.
+    key: Optional[str] = Field(default=None, max_length=100)
+    stops: list[BusStopIn] = Field(default_factory=list, max_length=6)
+
+
 class ConfigIn(BaseModel):
     home: HomeIn
     stations: list[StationIn] = Field(min_length=1, max_length=8)
@@ -168,6 +190,7 @@ class ConfigIn(BaseModel):
     headline_dir: Optional[Literal["N", "S"]] = None  # one direction only; None = both
     citibike: bool = True
     style: Literal["led", "clear"] = "led"   # lettering: LED dots, or a solid typeface
+    buses: Optional[BusesIn] = None          # None: leave the saved bus settings as they are
 
 
 LOCKED_MESSAGE = ("This sign's settings are managed by its host (the SIGN_CONFIG_JSON setting), "
@@ -249,11 +272,19 @@ def api_save_config(body: ConfigIn):
         cfg["citibike"] = False
     if body.style == "clear":
         cfg["style"] = "clear"
+    if body.buses is not None:
+        saved_key = (old.get("buses") or {}).get("key", "")
+        key = saved_key if body.buses.key is None else body.buses.key.strip()
+        stops = [s.model_dump() for s in body.buses.stops]
+        if key or stops:
+            cfg["buses"] = {"key": key, "stops": stops}
+        else:
+            cfg.pop("buses", None)
     try:
         board.save_config(cfg)
     except board.SettingsLocked as e:
         raise HTTPException(409, LOCKED_MESSAGE) from e
-    return {"ok": True, "config": cfg}
+    return {"ok": True, "config": public_config(cfg)}
 
 
 # ---- status and settings backup (the setup page's "More" menu) ---------------
@@ -283,6 +314,7 @@ class BackupIn(BaseModel):
     weather: Optional[bool] = None
     style: Optional[Literal["led", "clear"]] = None
     terminals: Optional[dict[str, str]] = Field(default=None, max_length=200)
+    buses: Optional[BusesIn] = None
 
 
 @app.post("/api/config/import")
@@ -293,11 +325,13 @@ def api_import_config(body: BackupIn):
         raise HTTPException(400, f"This file has stations the sign doesn't know: {', '.join(unknown)}")
     cfg = body.model_dump(exclude_none=True)
     cfg["stations"] = [{k: v for k, v in st.items() if v is not None} for st in cfg["stations"]]
+    if "buses" in cfg:
+        cfg["buses"] = {"key": (body.buses.key or "").strip(), "stops": cfg["buses"].get("stops", [])}
     try:
         board.save_config(cfg)
     except board.SettingsLocked as e:
         raise HTTPException(409, LOCKED_MESSAGE) from e
-    return {"ok": True, "config": cfg}
+    return {"ok": True, "config": public_config(cfg)}
 
 
 # ---- Wi-Fi (on a Raspberry Pi, through pi/wifi.sh) ---------------------------
@@ -392,3 +426,43 @@ def api_wifi_qr(kind: Literal["join", "page", "lan"] = "join"):
     buf = io.BytesIO()
     segno.make(text, error="m").save(buf, kind="svg", scale=8, dark="#000000", light="#ffffff", border=2)
     return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+# ---- buses (set up on the setup page; not on the board yet) ------------------
+
+class BusSearchIn(BaseModel):
+    lat: float
+    lon: float
+    key: Optional[str] = Field(default=None, max_length=100)   # a key typed but not saved yet
+
+
+def _bus_key(typed: Optional[str] = None) -> str:
+    key = (typed or "").strip() or ((board.load_config() or {}).get("buses") or {}).get("key", "")
+    if not key:
+        raise HTTPException(400, "Add your MTA Bus Time key first.")
+    return key
+
+
+@app.post("/api/buses/nearby")
+async def api_buses_nearby(body: BusSearchIn):
+    key = _bus_key(body.key)
+    walk = lambda la, lo: board.walk_minutes(body.lat, body.lon, la, lo)  # noqa: E731
+    try:
+        return await run_in_threadpool(extras.bus_stops_near, body.lat, body.lon, key, walk)
+    except ValueError as e:
+        raise HTTPException(502, str(e)) from e
+
+
+@app.get("/api/buses")
+async def api_buses():
+    """Next buses at the saved stops: for the setup page's preview now, the board later."""
+    b = (board.load_config() or {}).get("buses") or {}
+    if not b.get("key") or not b.get("stops"):
+        return {"configured": False}
+    arrivals = await run_in_threadpool(extras.bus_arrivals, [s["id"] for s in b["stops"]], b["key"])
+    out = []
+    for s in b["stops"]:
+        got = arrivals.get(s["id"], [])
+        out.append({**s, "arrivals": got if isinstance(got, list) else [],
+                    **({"error": got["error"]} if isinstance(got, dict) else {})})
+    return {"configured": True, "stops": out}
