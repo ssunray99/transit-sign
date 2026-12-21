@@ -260,6 +260,9 @@ function bullet(r) {
 async function api(path, opts) {
   const r = await fetch(path, opts);
   const body = await r.json().catch(() => ({}));
+  // The page is newer than the program still running (mid-update): say so instead of "Not Found".
+  if (r.status === 404 && path.startsWith("/api/") && body.detail === "Not Found")
+    throw new Error("The sign is still finishing an update. Wait a minute, reload this page and try again.");
   if (!r.ok) throw new Error(body.detail ? (typeof body.detail === "string" ? body.detail : "Please check your choices.") : `Error ${r.status}`);
   return body;
 }
