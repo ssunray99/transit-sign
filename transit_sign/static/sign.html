@@ -60,6 +60,9 @@
   header .where { color: var(--led); text-shadow: 0 0 .35em rgba(255,140,0,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   header .clock { font-size: 1.25em; font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 .35em rgba(255,140,0,.55); }
   header .clock .sec { color: var(--led-dim); }
+  /* the installed version, small and dim: shows at a glance whether an update arrived */
+  header .ver { font-size: .62em; color: var(--led-dim); white-space: nowrap; text-shadow: none; align-self: center; text-transform: none; }
+  @media (max-width: 760px) { header .ver { display: none; } }
   header .where { flex: 0 1 auto; min-width: 0; }
   header .wx {
     margin-left: auto; min-width: 0; font-size: .8em; color: var(--led); white-space: nowrap;
@@ -209,6 +212,7 @@
   <header>
     <div class="where" id="where">Departures</div>
     <div class="wx" id="wx"></div>
+    <div class="ver" id="ver" title="Software version"></div>
     <div class="clock" id="clock">--:--</div>
   </header>
   <section class="hero" id="hero" hidden aria-live="polite">
@@ -415,6 +419,9 @@ async function poll() {
     $("where").textContent = `${data.home} · Departures`;
     document.title = `${data.home} Departures`;
     document.body.classList.toggle("clear", urlClear || data.style === "clear");
+    const v = data.version;
+    $("ver").textContent = v && v.commit
+      ? `v${v.commit} · ${new Date(v.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "";
     const w = data.weather;
     $("wx").innerHTML = w ? [
       `${w.temp}°`,

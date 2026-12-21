@@ -341,3 +341,14 @@ def test_sign_says_so_when_it_cannot_reach_the_mta(open_page, monkeypatch):
     page = open_page("/?lite")
     page.wait_for_function("document.getElementById('stations').innerText.toUpperCase().includes('NO INTERNET')")
     assert "CAN'T REACH THE MTA" in page.locator("#stations").inner_text().upper()
+
+
+def test_board_shows_a_small_version_tag(open_page):
+    configure()
+    page = open_page("/?lite")
+    page.wait_for_selector("#next .line")
+    v = app_mod.running_version()
+    if not v["commit"]:
+        pytest.skip("not a git checkout")
+    page.wait_for_function("document.getElementById('ver').textContent.startsWith('v')")
+    assert page.locator("#ver").inner_text().startswith("v" + v["commit"])

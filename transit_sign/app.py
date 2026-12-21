@@ -48,6 +48,8 @@ async def arrivals():
         LAST_BOARD = {"at": int(time.time()), "failed": f"{e.__class__.__name__}: {e}"}
         raise HTTPException(502, f"Couldn't build the board: {e}") from e
     LAST_BOARD = {"at": int(time.time()), "errors": b.get("errors", [])}
+    if b.get("configured"):
+        b["version"] = running_version()
     return b
 
 
@@ -168,6 +170,18 @@ LOCKED_MESSAGE = ("This sign's settings are managed by its host (the SIGN_CONFIG
                   "so they can't be changed here.")
 UPDATE_REQUEST = board.ROOT / ".update-request"  # watched by transit-sign-update.path on a Pi
 UPDATE_STATUS = board.ROOT / ".update-status"    # written by pi/update.sh after each run
+
+
+_RUNNING: Optional[dict] = None
+
+
+def running_version() -> dict:
+    """The version this app process started with (an update restarts the app), for the
+    small tag on the board. Read once, so the board doesn't run git every 20 seconds."""
+    global _RUNNING
+    if _RUNNING is None:
+        _RUNNING = version()
+    return _RUNNING
 
 
 def version() -> dict:
