@@ -79,7 +79,10 @@ def nm(tmp_path):
     # with FAKE_HTTP ("000" none, "200 " a sign-in page, "301 https://..." a normal redirect).
     (bin_ / "curl").write_text('#!/bin/sh\ncase "$*" in\n'
                                '  *https://*) printf "%s" "${FAKE_HTTPS:-403}" ;;\n'
+                               '  *1.1.1.1*) printf "%s" "${FAKE_IP:-000}" ;;\n'
                                '  *) printf "%s" "${FAKE_HTTP:-000 }" ;;\nesac\n')
+    # "ip route show default": a route unless FAKE_NO_ROUTE is set
+    (bin_ / "ip").write_text('#!/bin/sh\n[ -n "$FAKE_NO_ROUTE" ] || echo "default via 192.168.1.1 dev wlan0"\n')
     for f in bin_.iterdir():
         f.chmod(0o755)
     (fake / "good_password").write_text("correct-horse")
@@ -246,6 +249,15 @@ def test_qr_codes_come_quickly_with_a_countdown(nm):
     watch.write_text(re.sub(r"offline_since=\d+", f"offline_since={int(time.time()) - 31}", watch.read_text()))
     nm.run("step")
     assert nm.state()["mode"] == "hotspot"                              # ...the QR codes are up
+
+
+def test_says_whether_it_is_the_address_or_dns(nm):
+    nm.set("connected (global)", "HomeNet:802-11-wireless")
+    nm.run("step", FAKE_HTTPS="000", FAKE_NO_ROUTE="1")
+    assert nm.state()["internet"] == "noaddress" and "didn't give the sign an address" in nm.state()["detail"]
+    (nm.app / ".wifi-watch").unlink()
+    nm.run("step", FAKE_HTTPS="000", FAKE_IP="301")                    # reachable by number, not by name
+    assert nm.state()["internet"] == "dns" and "(DNS)" in nm.state()["detail"]
 
 
 # ---- the app's side ----------------------------------------------------------

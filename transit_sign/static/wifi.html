@@ -69,7 +69,7 @@ let info = null, sentAt = 0;
 
 function setText(el, text) { el.textContent = text; }
 // On a network that isn't reaching the internet: the form switches networks now.
-const noInternet = () => info.mode === "online" && (info.internet === "none" || info.internet === "portal");
+const noInternet = () => info.mode === "online" && ["none", "portal", "dns", "noaddress"].includes(info.internet);
 const joinsNow = () => info.mode === "hotspot" || noInternet();
 
 function renderNow() {

@@ -135,10 +135,21 @@ internet_state() {
   [ -n "$code" ] && [ "$code" != "000" ] && { echo ok; return; }
   read -r code redirect < <(curl -s -m 8 -o /dev/null -w '%{http_code} %{redirect_url}' "http://$CHECK_HOST/" 2>/dev/null)
   case "${code:-000}" in
-    000) echo none ;;
-    30[1278]) case "$redirect" in "https://$CHECK_HOST"*) echo none ;; *) echo portal ;; esac ;;
+    000) no_internet_reason ;;
+    30[1278]) case "$redirect" in "https://$CHECK_HOST"*) no_internet_reason ;; *) echo portal ;; esac ;;
     *) echo portal ;;
   esac
+}
+
+# Why there's no internet, to tell the person what to look at:
+#   noaddress  the router didn't give the Pi an address (no default route)
+#   dns        the internet answers by number, but names can't be looked up
+#   none       the router isn't reaching the internet at all
+no_internet_reason() {
+  if ! ip route show default 2>/dev/null | grep -q .; then echo noaddress; return; fi
+  local code
+  code="$(curl -s -m 6 -o /dev/null -w '%{http_code}' http://1.1.1.1/ 2>/dev/null)"
+  if [ -n "$code" ] && [ "$code" != "000" ]; then echo dns; else echo none; fi
 }
 
 known_in_range() {   # "profile<TAB>ssid" of a saved Wi-Fi network the last scan saw, best signal first
@@ -184,6 +195,10 @@ step() {
               detail="'$net' wants a sign-in web page before it allows internet. The sign can't do that: pick another Wi-Fi." ;;
       none)   [ "$noint_since" -eq 0 ] && noint_since=$t
               detail="On '$net', but it isn't reaching the internet. Is the router online? You can pick another Wi-Fi." ;;
+      noaddress) [ "$noint_since" -eq 0 ] && noint_since=$t
+              detail="Joined '$net', but the router didn't give the sign an address. Restarting the router usually fixes this." ;;
+      dns)    [ "$noint_since" -eq 0 ] && noint_since=$t
+              detail="On '$net' and online, but it can't look up web addresses (DNS). Restarting the router usually fixes this." ;;
     esac
     if [ "$noint_since" -gt 0 ] && [ $((NO_INTERNET_LIMIT - (t - noint_since))) -gt 0 ]; then
       detail="$detail Setup Wi-Fi starts in $((NO_INTERNET_LIMIT - (t - noint_since))) s."
