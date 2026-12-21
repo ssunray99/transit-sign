@@ -19,7 +19,7 @@ fi
 
 echo "==> Installing system packages (a few minutes on a Pi 3)"
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends python3-venv python3-pip curl git cage fonts-dejavu-core avahi-daemon
+sudo apt-get install -y --no-install-recommends python3-venv python3-pip curl git cage fonts-dejavu-core avahi-daemon dnsmasq-base iw
 if apt-cache show chromium >/dev/null 2>&1; then
   sudo apt-get install -y --no-install-recommends chromium
 else

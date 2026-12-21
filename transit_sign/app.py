@@ -309,7 +309,7 @@ def wifi_info() -> dict:
     mode = st.get("mode", "unknown")
     if time.time() - st.get("at", 0) > 90:
         mode = "unknown"                        # the helper stopped reporting
-    info = {"mode": mode, "network": st.get("network") or None,
+    info = {"mode": mode, "network": st.get("network") or None, "detail": st.get("detail") or None,
             "networks": _read_json(WIFI_NETWORKS) or [], "last": _read_json(WIFI_STATUS),
             "pending": WIFI_REQUEST.exists()}
     if mode == "hotspot":                       # shown on the sign's screen anyway

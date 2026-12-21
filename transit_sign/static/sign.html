@@ -188,6 +188,7 @@
   .station.setup.wifi .url { font-size: 1.3em; text-transform: none; }
   .station.setup.wifi .step p { font-size: 1.25em; color: var(--led); }
   .station.setup.wifi .step .url { font-size: 1.5em; }
+  .station.setup .detail { color: var(--led); font-size: 1.2em; text-transform: none; }
   .station.setup .url { color: var(--led); font-size: 1.5em; word-break: break-all; text-transform: lowercase; }
   .station.setup .small { margin-top: 1.2em; font-size: .9em; }
   @media (max-width: 640px) { .station.setup { flex-direction: column; text-align: center; } }
@@ -286,7 +287,8 @@ function render() {
       <h2>No internet</h2>
       <p>${wifiMode === "connecting" ? "The sign isn't connected to Wi-Fi and is trying to reconnect."
         : "The sign can't reach the MTA, so it can't show train times. Check its Wi-Fi or cable."}</p>
-      <p class="small">${wifiMode === "connecting" ? "If it can't, it shows how to set up Wi-Fi from your phone in about a minute and a half."
+      ${wifiMode === "connecting" && wifiDetail ? `<p class="detail">${esc(wifiDetail)}</p>` : ""}
+      <p class="small">${wifiMode === "connecting" ? "If a Wi-Fi it knows isn't around, it shows how to set up Wi-Fi from your phone."
         : "Times come back by themselves once it's online."}</p>
     </div></section>`;
     return;
@@ -374,7 +376,7 @@ async function showSetup() {
 
 // Wi-Fi (on a Pi): "hotspot" shows how to set Wi-Fi up from a phone; "connecting" says the
 // sign is offline instead of showing every station as "No trains scheduled".
-let wifiMode = "unsupported", wifiKey = "";
+let wifiMode = "unsupported", wifiKey = "", wifiDetail = "";
 function showWifi(w) {
   const key = JSON.stringify(w.hotspot);
   $("hero").hidden = true;
@@ -399,6 +401,7 @@ async function checkWifi() {
     const w = await (await fetch("api/wifi", { cache: "no-store" })).json();
     const was = wifiMode;
     wifiMode = w.mode;
+    wifiDetail = w.detail || "";
     if (wifiMode === "hotspot") { showWifi(w); return true; }
     if (was === "hotspot") wifiKey = "";   // back online: the board redraws below
   } catch { /* the app itself is unreachable; poll() shows that */ }

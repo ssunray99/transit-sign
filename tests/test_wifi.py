@@ -32,9 +32,19 @@ elif args[:3] == ["-t", "-f", "NAME"] and "--active" in args:
     print("\n".join(a.split(":")[0] for a in active))
 elif args[:3] == ["-t", "-f", "NAME,TYPE"] and "--active" in args:
     print("\n".join(active))
+elif args[:3] == ["-t", "-f", "NAME,TYPE"]:                 # saved profiles
+    print(read("saved").strip())
+elif args[:2] == ["-g", "802-11-wireless.ssid"]:
+    for line in read("ssids").splitlines():
+        name, ssid = line.split("=", 1)
+        if name == args[-1]: print(ssid)
+elif args[-3:-1] == ["connection", "up"] or args[:2] == ["connection", "up"]:
+    pass                                                    # the reconnect attempt is only logged
 elif args[:3] == ["-t", "-f", "SSID,SIGNAL,SECURITY"]:
     print("HomeNet:72:WPA2\nCafe\\:Free:40:--\nHomeNet:30:WPA2")
 elif args[:3] == ["device", "wifi", "hotspot"]:
+    if os.environ.get("FAKE_HOTSPOT_FAIL"):
+        print("Error: Connection activation failed: dnsmasq not found", file=sys.stderr); sys.exit(4)
     name = args[args.index("con-name") + 1]
     write("active", "\n".join(active + [name + ":802-11-wireless"]))
     write("state", "connected (local only)")
@@ -162,6 +172,37 @@ def test_join_from_the_hotspot_and_recover_from_a_wrong_password(nm):
     assert nm.result()["result"] == "connected"
     nm.run("step")
     assert nm.state()["mode"] == "online" and nm.state()["network"] == "HomeNet"
+
+
+def test_a_known_network_in_range_is_retried_before_the_hotspot(nm):
+    nm.set("disconnected")
+    (nm.dir / "saved").write_text("preconfigured:802-11-wireless\nTransitSignSetup:802-11-wireless")
+    (nm.dir / "ssids").write_text("preconfigured=HomeNet")       # HomeNet is in the fake scan
+    nm.run("step", WIFI_GRACE="0")
+    st = nm.state()
+    assert st["mode"] == "connecting" and "'HomeNet' is in range; reconnecting (try 1)" in st["detail"]
+    assert "--wait 30 connection up preconfigured" in nm.log() and "wifi hotspot" not in nm.log()
+    nm.run("step", WIFI_GRACE="0")                                  # within the minute: no second try yet
+    assert nm.log().count("connection up preconfigured") == 1
+    watch = nm.app / ".wifi-watch"                                 # fast-forward past the minute
+    watch.write_text(__import__("re").sub(r"retry_until=\d+", "retry_until=0", watch.read_text()))
+    nm.run("step", WIFI_GRACE="0", WIFI_PATIENCE="0")              # out of patience: hotspot after all
+    assert nm.state()["mode"] == "hotspot"
+
+
+def test_the_screen_says_why_the_hotspot_did_not_start(nm):
+    nm.set("disconnected")
+    nm.run("step", WIFI_GRACE="0", FAKE_HOTSPOT_FAIL="1")
+    st = nm.state()
+    assert st["mode"] == "connecting" and "Couldn't start the setup Wi-Fi" in st["detail"]
+    assert "dnsmasq not found" in st["detail"]
+
+
+def test_networks_the_sign_adds_have_power_saving_off(nm):
+    nm.set("connected (global)", "Wired connection 1:802-3-ethernet")
+    nm.request(action="save", ssid="New Place", password="correct-horse")
+    nm.run("apply")
+    assert "802-11-wireless.powersave 2" in nm.log()
 
 
 # ---- the app's side ----------------------------------------------------------

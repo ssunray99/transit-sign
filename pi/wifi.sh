@@ -23,6 +23,7 @@ HOTSPOT_SSID="${HOTSPOT_SSID:-Transit-Sign-Setup}"
 GRACE="${WIFI_GRACE:-90}"             # seconds offline before the hotspot starts
 RETRY="${WIFI_RETRY:-300}"            # seconds of an unused hotspot before retrying networks
 RETRY_WINDOW="${WIFI_RETRY_WINDOW:-60}"
+PATIENCE="${WIFI_PATIENCE:-600}"      # seconds to keep retrying a known network that's in range
 STATE="$APP_DIR/.wifi-state"
 WATCH="$APP_DIR/.wifi-watch"          # the watcher's own memory between rounds
 NETWORKS="$APP_DIR/.wifi-networks"
@@ -91,25 +92,48 @@ for line in sys.stdin:
 print(json.dumps(sorted(seen.values(), key=lambda n: -n["signal"])[:20]))' | owned "$NETWORKS"
 }
 
+HOTSPOT_ERROR=""
 start_hotspot() {
-  local pass; pass="$(hotspot_password)"
+  local pass out; pass="$(hotspot_password)"
   nmcli connection delete "$HOTSPOT" >/dev/null 2>&1 || true
-  nmcli device wifi hotspot ifname "$IFACE" con-name "$HOTSPOT" ssid "$HOTSPOT_SSID" password "$pass" >/dev/null 2>&1 \
-    && nmcli connection modify "$HOTSPOT" connection.autoconnect no >/dev/null 2>&1
+  if out="$(nmcli device wifi hotspot ifname "$IFACE" con-name "$HOTSPOT" ssid "$HOTSPOT_SSID" password "$pass" 2>&1)"; then
+    nmcli connection modify "$HOTSPOT" connection.autoconnect no >/dev/null 2>&1
+    HOTSPOT_ERROR=""
+    return 0
+  fi
+  HOTSPOT_ERROR="$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-160)"
+  echo "Couldn't start the setup hotspot: $HOTSPOT_ERROR"
+  return 1
 }
 
 stop_hotspot() { nmcli connection down "$HOTSPOT" >/dev/null 2>&1 || true; }
 
 # ---- the watcher's memory: offline_since, hotspot_since, retry_until -------------------
-offline_since=0 hotspot_since=0 retry_until=0
+offline_since=0 hotspot_since=0 retry_until=0 attempts=0 detail=""
 # shellcheck disable=SC1090  # our own state file, written by remember()
 load() { [ -f "$WATCH" ] && . "$WATCH"; }
-remember() { printf 'offline_since=%s\nhotspot_since=%s\nretry_until=%s\n' \
-  "$offline_since" "$hotspot_since" "$retry_until" > "$WATCH"; }
+remember() { printf 'offline_since=%s\nhotspot_since=%s\nretry_until=%s\nattempts=%s\ndetail=%q\n' \
+  "$offline_since" "$hotspot_since" "$retry_until" "$attempts" "$detail" > "$WATCH"; }
 
-write_state() {   # mode: online | connecting | hotspot | unsupported
-  json mode "$1" network "${2:-}" hotspot_ssid "$HOTSPOT_SSID" hotspot_password "$(hotspot_password)" \
-       at "$(now)" | owned "$STATE"
+write_state() {   # mode: online | connecting | hotspot | unsupported; then network, then what's happening
+  json mode "$1" network "${2:-}" detail "${3:-}" hotspot_ssid "$HOTSPOT_SSID" \
+       hotspot_password "$(hotspot_password)" at "$(now)" | owned "$STATE"
+}
+
+known_in_range() {   # "profile<TAB>ssid" of a saved Wi-Fi network the last scan saw, best signal first
+  local name ssid
+  nmcli -t -f NAME,TYPE connection show 2>/dev/null | grep ':802-11-wireless$' | cut -d: -f1 | grep -vx "$HOTSPOT" |
+  while IFS= read -r name; do
+    ssid="$(nmcli -g 802-11-wireless.ssid connection show "$name" 2>/dev/null)"
+    [ -n "$ssid" ] && printf '%s\t%s\n' "$name" "$ssid"
+  done | python3 -c '
+import json, sys
+try: seen = [n["ssid"] for n in json.load(open(sys.argv[1]))]
+except Exception: seen = []
+saved = [l.rstrip("\n").split("\t", 1) for l in sys.stdin if "\t" in l]
+for ssid in seen:
+    for name, s in saved:
+        if s == ssid: print(name + "\t" + s); sys.exit()' "$NETWORKS"
 }
 
 step() {
@@ -124,17 +148,41 @@ step() {
     if [ $((t - hotspot_since)) -ge "$RETRY" ] && [ "$(clients)" -eq 0 ]; then
       echo "Nobody is using the setup hotspot; trying known networks again"
       stop_hotspot; hotspot_since=0; retry_until=$((t + RETRY_WINDOW)); offline_since=$t
+      detail="Checking whether a Wi-Fi it knows is back."
+      write_state connecting "" "$detail"
     fi
   elif connected; then
-    offline_since=0 hotspot_since=0
+    offline_since=0 hotspot_since=0 attempts=0 detail=""
     write_state online "$(current_network)"
   else
     [ "$offline_since" -eq 0 ] && offline_since=$t
-    write_state connecting
-    if [ $((t - offline_since)) -ge "$GRACE" ] && [ "$t" -ge "$retry_until" ]; then
-      echo "No network for $((t - offline_since)) s; starting the setup hotspot"
+    local away=$((t - offline_since)) known name ssid
+    # Between tries, keep showing what the last try was; otherwise say how long it's been.
+    [ "$t" -lt "$retry_until" ] && [ -n "$detail" ] || detail="Not connected for ${away} s; trying to reconnect."
+    write_state connecting "" "$detail"
+    if [ "$away" -ge "$GRACE" ] && [ "$t" -ge "$retry_until" ]; then
       save_scan
-      if start_hotspot; then hotspot_since=$t; write_state hotspot; fi
+      known="$(known_in_range)"
+      if [ -n "$known" ] && [ "$away" -lt "$PATIENCE" ]; then
+        # A network the sign knows is right there: the problem isn't a missing password,
+        # so keep at it rather than take the Wi-Fi chip away for the hotspot.
+        name="${known%%$'\t'*}" ssid="${known#*$'\t'}"
+        attempts=$((attempts + 1)) retry_until=$((t + 60))
+        detail="'$ssid' is in range; reconnecting (try $attempts)."
+        write_state connecting "" "$detail"
+        echo "Known network '$ssid' is in range; reconnecting (try $attempts)"
+        nmcli --wait 30 connection up "$name" >/dev/null 2>&1 || true
+      else
+        echo "No network for ${away} s and none it knows in range; starting the setup hotspot"
+        if start_hotspot; then
+          hotspot_since=$t attempts=0 detail=""
+          write_state hotspot
+        else
+          retry_until=$((t + 60))
+          detail="Couldn't start the setup Wi-Fi: $HOTSPOT_ERROR"
+          write_state connecting "" "$detail"
+        fi
+      fi
     fi
   fi
   remember
@@ -160,9 +208,11 @@ sys.stdout.write("\0".join([r.get("action", "save"), r["ssid"], r.get("password"
     nmcli connection delete "$ssid" >/dev/null 2>&1 || true
     if [ -n "$password" ]; then
       nmcli connection add type wifi ifname "$IFACE" con-name "$ssid" ssid "$ssid" \
-        wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$password" connection.autoconnect yes >/dev/null 2>&1
+        wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$password" connection.autoconnect yes \
+        802-11-wireless.powersave 2 >/dev/null 2>&1
     else
-      nmcli connection add type wifi ifname "$IFACE" con-name "$ssid" ssid "$ssid" connection.autoconnect yes >/dev/null 2>&1
+      nmcli connection add type wifi ifname "$IFACE" con-name "$ssid" ssid "$ssid" connection.autoconnect yes \
+        802-11-wireless.powersave 2 >/dev/null 2>&1
     fi
     local ok=$?
     rm -f "$BUSY"
@@ -179,7 +229,7 @@ sys.stdout.write("\0".join([r.get("action", "save"), r["ssid"], r.get("password"
   local args=(device wifi connect "$ssid" ifname "$IFACE")
   [ -n "$password" ] && args+=(password "$password")
   if nmcli --wait 40 "${args[@]}" >/dev/null 2>&1; then
-    nmcli connection modify "$ssid" connection.autoconnect yes >/dev/null 2>&1 || true
+    nmcli connection modify "$ssid" connection.autoconnect yes 802-11-wireless.powersave 2 >/dev/null 2>&1 || true
     rm -f "$BUSY" "$WATCH"
     write_state online "$ssid"
     result connected "$ssid" "Connected to '$ssid'."

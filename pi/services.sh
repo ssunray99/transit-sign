@@ -139,6 +139,22 @@ Unit=transit-sign-wifi-apply.service
 WantedBy=multi-user.target
 EOF
 
+# Wi-Fi reliability. The Pi's Wi-Fi chip drops connections with power saving on, so turn
+# it off for every Wi-Fi network, including ones added before this version.
+if [ -z "${SYSTEMD_UNIT_DIR:-}" ] && command -v nmcli >/dev/null 2>&1; then   # not in tests
+  mkdir -p /etc/NetworkManager/conf.d
+  printf '[connection]\n# 2 = off: power saving makes the Pi'"'"'s Wi-Fi drop out\nwifi.powersave = 2\n' \
+    > /etc/NetworkManager/conf.d/90-transit-sign-wifi.conf
+  nmcli general reload conf >/dev/null 2>&1 || true
+  nmcli -t -f NAME,TYPE connection show 2>/dev/null | grep ':802-11-wireless$' | cut -d: -f1 | grep -vx TransitSignSetup |
+    while IFS= read -r c; do nmcli connection modify "$c" 802-11-wireless.powersave 2 >/dev/null 2>&1 || true; done
+  # The setup hotspot needs dnsmasq to hand out addresses; some installs leave it out.
+  if ! dpkg -s dnsmasq-base >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends dnsmasq-base >/dev/null 2>&1 \
+      || echo "Couldn't install dnsmasq-base; the setup hotspot may not start"
+  fi
+fi
+
 # Raspberry Pi OS updates, security fixes included: every other month (1st of Jan, Mar,
 # May, Jul, Sep, Nov) at about 4:45am, after the sign's own 4am update. If the Pi was
 # off at that time, it runs soon after the next start-up.
