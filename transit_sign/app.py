@@ -14,6 +14,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import board, status
@@ -21,6 +22,8 @@ from . import board, status
 STATIC = Path(__file__).resolve().parent / "static"
 GEOSEARCH = "https://geosearch.planninglabs.nyc/v2/search"  # NYC's free address search, no key
 app = FastAPI(title="Transit sign")
+# Fonts ship with the sign so it looks the same without internet.
+app.mount("/fonts", StaticFiles(directory=Path(__file__).resolve().parent / "static" / "fonts"), name="fonts")
 # Pages are always re-checked, so a phone never shows an old copy after an update.
 NO_CACHE = {"Cache-Control": "no-cache"}
 

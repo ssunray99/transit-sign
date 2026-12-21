@@ -152,3 +152,9 @@ def test_clear_lettering_setting(client):
     client.post("/api/config", json=body)                      # back to LED dots
     assert "style" not in board.load_config()
     assert client.get("/api/arrivals").json()["style"] == "led"
+
+
+def test_fonts_are_served_by_the_sign(client):
+    for f in ("doto-latin-900-normal.woff2", "barlow-condensed-latin-600-normal.woff2"):
+        r = client.get(f"/fonts/{f}")
+        assert r.status_code == 200 and len(r.content) > 1000

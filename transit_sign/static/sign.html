@@ -7,16 +7,22 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Departures</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Doto:wght@700;900&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Fonts ship with the sign (SIL Open Font License, see static/fonts), so it looks the
+     same offline: Doto for the LED lettering, Barlow Condensed for clear lettering. */
+  @font-face { font-family: "Doto"; font-weight: 700; font-display: block; src: url("/fonts/doto-latin-700-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Doto"; font-weight: 900; font-display: block; src: url("/fonts/doto-latin-900-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Barlow Condensed"; font-weight: 500; src: url("/fonts/barlow-condensed-latin-500-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url("/fonts/barlow-condensed-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url("/fonts/barlow-condensed-latin-700-normal.woff2") format("woff2"); }
+</style>
 <style>
   :root {
     --bg: #050403;
     --panel: #0c0906;
     --rule: #2a1a08;
     --led: #ffa21f;        /* the amber of MTA countdown clocks */
-    --led-dim: #b38438;   /* labels and trains you can't catch: dimmer, but still readable */
+    --led-dim: #9c6a22;   /* labels and trains you can't catch: a touch brighter than the original #8f5c17 */
     --led-off: #1e1408;
     --red: #ff4a2a;
     --green: #8dff4a;
@@ -47,7 +53,7 @@
   /* LED dot grid laid over everything: makes any glyph read as a matrix of lamps */
   .board::after {
     content: ""; position: fixed; inset: 0; pointer-events: none;
-    background: radial-gradient(circle, transparent 38%, rgba(0,0,0,.4) 62%) 0 0 / 4px 4px;
+    background: radial-gradient(circle, transparent 38%, rgba(0,0,0,.58) 62%) 0 0 / 4px 4px;
     mix-blend-mode: multiply;
   }
 
@@ -106,7 +112,7 @@
   }
   .station h2 .walk { font-size: .85em; color: var(--led-dim); white-space: nowrap; }
   .dir + .dir { margin-top: .7em; padding-top: .6em; border-top: 1px dashed var(--rule); }
-  .dir-label { font-size: 1.05em; color: var(--led-dim); margin-bottom: .25em; }
+  .dir-label { font-size: .95em; color: var(--led-dim); margin-bottom: .25em; }
 
   .row {
     display: grid;
@@ -120,7 +126,7 @@
   .row .eta { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
   .row .eta small { font-size: .62em; margin-left: .2em; }
   .row.miss { color: var(--led-dim); text-shadow: none; }
-  .row.miss .bullet { opacity: .7; }
+  .row.miss .bullet { opacity: .5; }
   .row.now:not(.miss) .eta { animation: blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity: .15; } }
 

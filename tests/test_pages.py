@@ -406,3 +406,16 @@ def test_board_shows_its_setup_address_on_a_pi(open_page, monkeypatch):
     page.reload()
     page.wait_for_function("document.getElementById('ver').textContent.includes('Setup:')")
     assert page.locator("#ver").inner_text().startswith("Setup: 192.168.1.23:8000/setup")
+
+
+def test_lettering_comes_from_the_sign_itself(open_page, base_url):
+    """The fonts ship with the sign, so it looks the same when it's offline."""
+    configure()
+    page = open_page("/?lite")
+    outside = []
+    page.on("request", lambda r: outside.append(r.url) if not r.url.startswith(base_url) else None)
+    page.reload()
+    page.wait_for_selector("#next .line")
+    page.wait_for_function("document.fonts.check('900 16px Doto')")
+    assert page.evaluate("document.fonts.check('900 16px Doto')")
+    assert not [u for u in outside if "font" in u], outside
