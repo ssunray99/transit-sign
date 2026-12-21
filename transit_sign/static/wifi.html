@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0805">
+<meta name="color-scheme" content="dark">
+<title>Sign Wi-Fi</title>
+<style>
+  :root { --bg: #0b0805; --card: #17110a; --line: #3a2810; --text: #f4e7d3; --muted: #b39b7a;
+          --amber: #ffa21f; --amber-ink: #1a1005; --red: #ff7a5c; --green: #8ee05a; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+         padding: 0 max(16px, env(safe-area-inset-left)) 48px max(16px, env(safe-area-inset-right)); }
+  main { max-width: 560px; margin: 0 auto; }
+  h1 { margin: 28px 0 6px; font-size: 28px; color: var(--amber); }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 26px 0 10px; }
+  p { margin: 6px 0; }
+  .hint { color: var(--muted); font-size: 15px; }
+  .now { background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .now.ok { border-color: var(--green); } .now.warn { border-color: var(--amber); }
+  .list { display: grid; gap: 6px; }
+  .net { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%;
+         font: inherit; color: var(--text); background: var(--card); border: 1.5px solid var(--line);
+         border-radius: 10px; padding: 12px 14px; text-align: left; cursor: pointer; min-height: 48px; }
+  .net[aria-pressed=true] { border-color: var(--amber); }
+  .net .sig { color: var(--muted); font-size: 14px; white-space: nowrap; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 14px 0 6px; }
+  input[type=text], input[type=password] { width: 100%; font: inherit; font-size: 17px; color: var(--text);
+         background: var(--card); border: 1.5px solid var(--line); border-radius: 10px; padding: 13px 14px; }
+  .pw { display: flex; gap: 8px; }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 10px; padding: 13px 18px; cursor: pointer; }
+  .primary { background: var(--amber); color: var(--amber-ink); width: 100%; margin-top: 18px; padding: 16px; font-size: 18px; }
+  .ghost { background: transparent; color: var(--amber); border: 1.5px solid var(--line); white-space: nowrap; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  .msg { margin-top: 12px; } .msg.ok { color: var(--green); } .msg.bad { color: var(--red); }
+  a { color: var(--amber); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sign Wi-Fi</h1>
+  <div class="now" id="now"><p>Checking…</p></div>
+
+  <form id="form" hidden>
+    <h2 id="form-title">Add a Wi-Fi network</h2>
+    <p class="hint" id="form-hint"></p>
+    <div class="list" id="nets"></div>
+    <label for="ssid">Network name</label>
+    <input type="text" id="ssid" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32" required>
+    <label for="password">Password <span class="hint">(leave empty for an open network)</span></label>
+    <div class="pw">
+      <input type="password" id="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="63">
+      <button type="button" class="ghost" id="show" aria-pressed="false">Show</button>
+    </div>
+    <button type="submit" class="primary" id="go">Save network</button>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  </form>
+
+  <p class="hint" style="margin-top:28px"><a href="/setup">← Back to sign setup</a></p>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+let info = null, sentAt = 0;
+
+function setText(el, text) { el.textContent = text; }
+
+function renderNow() {
+  const now = $("now");
+  now.className = "now";
+  now.replaceChildren();
+  const p = document.createElement("p");
+  const hint = document.createElement("p"); hint.className = "hint";
+  if (info.mode === "online") {
+    now.classList.add("ok");
+    setText(p, info.network ? `✓ The sign is connected to “${info.network}”.` : "✓ The sign is connected.");
+    setText(hint, "Moving it? Add the new place's Wi-Fi below now. The sign keeps it and joins by itself when it's in range.");
+  } else if (info.mode === "hotspot") {
+    now.classList.add("warn");
+    setText(p, "The sign can't find a Wi-Fi network it knows, so it's running its setup hotspot.");
+    setText(hint, "Pick your Wi-Fi below and type its password. The sign then leaves the hotspot to join it, so this page will stop responding: that's expected.");
+  } else if (info.mode === "connecting") {
+    now.classList.add("warn");
+    setText(p, "The sign isn't on a network right now and is trying to reconnect.");
+    setText(hint, "If it can't, it starts a setup hotspot within about a minute and a half.");
+  } else if (info.mode === "unsupported") {
+    setText(p, "Wi-Fi can only be set up on the sign itself (a Raspberry Pi running the installer).");
+  } else {
+    setText(p, "The sign's Wi-Fi helper isn't reporting. Restart the sign, or update it from the setup page.");
+  }
+  now.append(p, hint);
+  const last = info.last;
+  if (last && last.message && last.at * 1000 > Date.now() - 15 * 60 * 1000) {
+    const l = document.createElement("p");
+    l.className = "msg " + (last.result === "failed" ? "bad" : "ok");
+    setText(l, last.message);
+    now.append(l);
+  }
+}
+
+function renderForm() {
+  const can = info.mode === "online" || info.mode === "hotspot" || info.mode === "connecting";
+  $("form").hidden = !can;
+  if (!can) return;
+  const joinNow = info.mode === "hotspot";
+  setText($("form-title"), joinNow ? "Join a Wi-Fi network" : "Add a Wi-Fi network");
+  setText($("form-hint"), !info.networks.length
+    ? "Type the network's name and password exactly as they are, capitals included."
+    : joinNow ? "Networks the sign can see (tap one):" : "Networks the sign saw last time it scanned (tap one):");
+  setText($("go"), joinNow ? "Join this network" : "Save network");
+  const nets = $("nets");
+  if (!nets.dataset.done) {   // build the list once, so a tap isn't lost to a refresh
+    nets.dataset.done = "1";
+    for (const n of info.networks) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "net"; b.setAttribute("aria-pressed", "false");
+      const name = document.createElement("span"); setText(name, n.ssid);
+      const sig = document.createElement("span"); sig.className = "sig";
+      setText(sig, `${n.secure ? "🔒 " : ""}${n.signal}%`);
+      b.append(name, sig);
+      b.onclick = () => {
+        $("ssid").value = n.ssid;
+        document.querySelectorAll(".net").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+        if (n.secure) $("password").focus();
+      };
+      nets.append(b);
+    }
+  }
+}
+
+async function load() {
+  try {
+    const r = await fetch("/api/wifi", { cache: "no-store" });
+    info = await r.json();
+  } catch {
+    if (sentAt) {   // in hotspot mode the sign leaves the hotspot, so this page loses it
+      setText($("msg"), "The sign has left its hotspot to join your Wi-Fi. If it worked, the board shows trains within a minute. If not, the hotspot comes back and you can try again.");
+      $("msg").className = "msg ok";
+    }
+    return;
+  }
+  renderNow();
+  renderForm();
+  if (sentAt && info.last && info.last.at * 1000 >= sentAt - 2000) {
+    const bad = info.last.result === "failed";
+    setText($("msg"), info.last.message);
+    $("msg").className = "msg " + (bad ? "bad" : "ok");
+    $("go").disabled = false;
+    sentAt = 0;
+  }
+}
+
+$("show").onclick = () => {
+  const pw = $("password"), showing = pw.type === "text";
+  pw.type = showing ? "password" : "text";
+  setText($("show"), showing ? "Show" : "Hide");
+  $("show").setAttribute("aria-pressed", String(!showing));
+};
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const ssid = $("ssid").value.trim(), password = $("password").value;
+  if (!ssid) return;
+  if (password && password.length < 8) {
+    setText($("msg"), "Wi-Fi passwords are at least 8 characters."); $("msg").className = "msg bad"; return;
+  }
+  $("go").disabled = true;
+  setText($("msg"), info.mode === "hotspot" ? "Joining…" : "Saving…"); $("msg").className = "msg";
+  try {
+    const r = await fetch("/api/wifi", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: info.mode === "hotspot" ? "connect" : "save", ssid, password }) });
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}));
+      throw new Error(typeof body.detail === "string" ? body.detail : `error ${r.status}`);
+    }
+    sentAt = Date.now();
+    $("password").value = "";
+  } catch (err) {
+    setText($("msg"), `Couldn't send that to the sign: ${err.message}`); $("msg").className = "msg bad";
+    $("go").disabled = false;
+  }
+});
+
+load();
+setInterval(load, 3000);
+}
+</script>
+</body>
+</html>

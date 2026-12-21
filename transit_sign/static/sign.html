@@ -179,6 +179,12 @@
   .station.setup .qr { position: relative; z-index: 1; width: min(42vmin, 22em); height: auto; aspect-ratio: 1; image-rendering: pixelated; border-radius: 6px; background: #fff; }
   .station.setup h2 { font-size: 2.6em; margin: 0 0 .4em; text-transform: uppercase; text-shadow: 0 0 .35em rgba(255,140,0,.55); }
   .station.setup p { margin: .3em 0; color: var(--led-dim); }
+  .station.setup.wifi { gap: 3em; align-items: flex-start; }
+  .station.setup.wifi .step { display: grid; gap: .3em; justify-items: center; text-align: center; max-width: 22em; }
+  .station.setup.wifi .qr { width: min(34vmin, 16em); }
+  .station.setup.wifi .url { font-size: 1.3em; text-transform: none; }
+  .station.setup.wifi .step p { font-size: 1.25em; color: var(--led); }
+  .station.setup.wifi .step .url { font-size: 1.5em; }
   .station.setup .url { color: var(--led); font-size: 1.5em; word-break: break-all; text-transform: lowercase; }
   .station.setup .small { margin-top: 1.2em; font-size: .9em; }
   @media (max-width: 640px) { .station.setup { flex-direction: column; text-align: center; } }
@@ -269,6 +275,16 @@ let perDir = 3;
 function fits() { return document.documentElement.scrollHeight <= innerHeight + 2; }
 
 function render() {
+  if (wifiMode === "hotspot") return;
+  if (wifiMode === "connecting") {
+    $("hero").hidden = true;
+    $("stations").innerHTML = `<section class="station setup"><div>
+      <h2>No internet</h2>
+      <p>The sign isn't connected to Wi-Fi and is trying to reconnect.</p>
+      <p class="small">If it can't, it shows how to set up Wi-Fi from your phone in about a minute and a half.</p>
+    </div></section>`;
+    return;
+  }
   if (!data) return;
   const t = nowS();
   const leave = [];
@@ -350,7 +366,41 @@ async function showSetup() {
   lastTicker = "";
 }
 
+// Wi-Fi (on a Pi): "hotspot" shows how to set Wi-Fi up from a phone; "connecting" says the
+// sign is offline instead of showing every station as "No trains scheduled".
+let wifiMode = "unsupported", wifiKey = "";
+function showWifi(w) {
+  const key = JSON.stringify(w.hotspot);
+  $("hero").hidden = true;
+  if (wifiKey === key) return;
+  wifiKey = key;
+  const h = w.hotspot;
+  $("where").textContent = "Transit sign · Wi-Fi setup";
+  $("stations").innerHTML = `<section class="station setup wifi">
+    <div class="step"><img class="qr" src="api/wifi-qr.svg?kind=join&${Date.now()}" alt="QR code to join the sign's setup Wi-Fi">
+      <p><b>1.</b> Scan to join the sign's Wi-Fi</p>
+      <p class="url">${esc(h.ssid)}</p><p>Password: <span class="url">${esc(h.password)}</span></p></div>
+    <div class="step"><img class="qr" src="api/wifi-qr.svg?kind=page&${Date.now()}" alt="QR code for the Wi-Fi setup page">
+      <p><b>2.</b> Then scan this, pick your Wi-Fi and type its password</p>
+      <p class="url">${esc(h.page.replace(/^http:\/\//, ""))}</p></div>
+  </section>`;
+  $("ticker").textContent = "No Wi-Fi · Set up Wi-Fi from your phone with the two codes above";
+  lastTicker = "";
+}
+
+async function checkWifi() {
+  try {
+    const w = await (await fetch("api/wifi", { cache: "no-store" })).json();
+    const was = wifiMode;
+    wifiMode = w.mode;
+    if (wifiMode === "hotspot") { showWifi(w); return true; }
+    if (was === "hotspot") wifiKey = "";   // back online: the board redraws below
+  } catch { /* the app itself is unreachable; poll() shows that */ }
+  return false;
+}
+
 async function poll() {
+  if (await checkWifi()) return;
   try {
     const r = await fetch("api/arrivals", { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);

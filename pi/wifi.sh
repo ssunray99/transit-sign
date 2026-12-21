@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Wi-Fi for the sign, through NetworkManager (nmcli). Run as root by systemd:
+#
+#   wifi.sh watch   transit-sign-wifi.service: every 10 s, check the Pi is on a network.
+#                   After GRACE seconds without one, scan for networks (saved for the
+#                   setup page) and start a setup hotspot. Every RETRY seconds while
+#                   nobody is using the hotspot, step it down briefly so the Pi can rejoin
+#                   a known network that has come back.
+#   wifi.sh apply   transit-sign-wifi-apply.service, started when the app writes a request
+#                   from the Wi-Fi page: "save" keeps a network for later; "connect" joins
+#                   it now (from the hotspot), going back to the hotspot if that fails.
+#   wifi.sh step    one round of "watch" (used by the tests).
+#
+# Files in the app folder, readable by the app: .wifi-state (JSON: mode, hotspot name and
+# password, network, time), .wifi-networks (JSON scan), .wifi-status (last apply result).
+set -uo pipefail
+
+APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OWNER="$(stat -c %U "$APP_DIR")"
+IFACE="${WIFI_IFACE:-wlan0}"
+HOTSPOT="TransitSignSetup"            # NetworkManager connection name
+HOTSPOT_SSID="${HOTSPOT_SSID:-Transit-Sign-Setup}"
+GRACE="${WIFI_GRACE:-90}"             # seconds offline before the hotspot starts
+RETRY="${WIFI_RETRY:-300}"            # seconds of an unused hotspot before retrying networks
+RETRY_WINDOW="${WIFI_RETRY_WINDOW:-60}"
+STATE="$APP_DIR/.wifi-state"
+WATCH="$APP_DIR/.wifi-watch"          # the watcher's own memory between rounds
+NETWORKS="$APP_DIR/.wifi-networks"
+REQUEST="$APP_DIR/.wifi-request"
+RESULT="$APP_DIR/.wifi-status"
+BUSY="$APP_DIR/.wifi-busy"            # an apply is in progress: the watcher waits
+PASSFILE="$APP_DIR/.wifi-hotspot-password"
+
+now() { date +%s; }
+
+owned() {   # write stdin to a file the app (running as OWNER) can read
+  cat > "$1.tmp" && chown "$OWNER" "$1.tmp" 2>/dev/null; chmod 644 "$1.tmp"; mv -f "$1.tmp" "$1"
+}
+
+json() {    # json KEY VALUE ... -> one JSON object (values are strings, or numbers if bare digits)
+  python3 -c '
+import json, sys
+a = sys.argv[1:]
+print(json.dumps({a[i]: (int(a[i+1]) if a[i+1].isdigit() else a[i+1]) for i in range(0, len(a), 2)}))' "$@"
+}
+
+hotspot_password() {
+  if [ ! -s "$PASSFILE" ]; then
+    # 8 easy-to-read characters, made once per sign; it's shown on the sign's own screen.
+    tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' </dev/urandom 2>/dev/null | head -c 8 | owned "$PASSFILE"
+  fi
+  cat "$PASSFILE"
+}
+
+hotspot_active() { nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx "$HOTSPOT"; }
+
+connected() {   # on some network (Wi-Fi or Ethernet), other than our own hotspot
+  case "$(nmcli -t -f STATE general 2>/dev/null)" in
+    connected*) ! hotspot_active ;;
+    *) return 1 ;;
+  esac
+}
+
+current_network() {
+  nmcli -t -f NAME,TYPE connection show --active 2>/dev/null \
+    | grep -v "^$HOTSPOT:" | grep -E ':(802-11-wireless|802-3-ethernet)$' | head -n1 | cut -d: -f1
+}
+
+clients() {     # phones joined to the hotspot; unknown counts as "someone is there"
+  command -v iw >/dev/null 2>&1 || { echo 1; return; }
+  iw dev "$IFACE" station dump 2>/dev/null | grep -c '^Station' || true
+}
+
+save_scan() {
+  nmcli -t -f SSID,SIGNAL,SECURITY device wifi list --rescan yes 2>/dev/null | python3 -c '
+import json, sys
+seen = {}
+for line in sys.stdin:
+    # nmcli -t separates with ":" and escapes ":" inside values as "\:"
+    parts, cur, esc = [], "", False
+    for ch in line.rstrip("\n"):
+        if esc: cur += ch; esc = False
+        elif ch == "\\": esc = True
+        elif ch == ":": parts.append(cur); cur = ""
+        else: cur += ch
+    parts.append(cur)
+    if len(parts) < 3 or not parts[0]: continue
+    ssid, signal, sec = parts[0], int(parts[1] or 0), parts[2]
+    if ssid not in seen or signal > seen[ssid]["signal"]:
+        seen[ssid] = {"ssid": ssid, "signal": signal, "secure": bool(sec and sec != "--")}
+print(json.dumps(sorted(seen.values(), key=lambda n: -n["signal"])[:20]))' | owned "$NETWORKS"
+}
+
+start_hotspot() {
+  local pass; pass="$(hotspot_password)"
+  nmcli connection delete "$HOTSPOT" >/dev/null 2>&1 || true
+  nmcli device wifi hotspot ifname "$IFACE" con-name "$HOTSPOT" ssid "$HOTSPOT_SSID" password "$pass" >/dev/null 2>&1 \
+    && nmcli connection modify "$HOTSPOT" connection.autoconnect no >/dev/null 2>&1
+}
+
+stop_hotspot() { nmcli connection down "$HOTSPOT" >/dev/null 2>&1 || true; }
+
+# ---- the watcher's memory: offline_since, hotspot_since, retry_until -------------------
+offline_since=0 hotspot_since=0 retry_until=0
+# shellcheck disable=SC1090  # our own state file, written by remember()
+load() { [ -f "$WATCH" ] && . "$WATCH"; }
+remember() { printf 'offline_since=%s\nhotspot_since=%s\nretry_until=%s\n' \
+  "$offline_since" "$hotspot_since" "$retry_until" > "$WATCH"; }
+
+write_state() {   # mode: online | connecting | hotspot | unsupported
+  json mode "$1" network "${2:-}" hotspot_ssid "$HOTSPOT_SSID" hotspot_password "$(hotspot_password)" \
+       at "$(now)" | owned "$STATE"
+}
+
+step() {
+  load
+  local t; t="$(now)"
+  if [ -f "$BUSY" ] && [ $((t - $(stat -c %Y "$BUSY"))) -lt 180 ]; then
+    return 0   # an apply is switching networks: leave it alone
+  fi
+  if hotspot_active; then
+    [ "$hotspot_since" -eq 0 ] && hotspot_since=$t
+    write_state hotspot
+    if [ $((t - hotspot_since)) -ge "$RETRY" ] && [ "$(clients)" -eq 0 ]; then
+      echo "Nobody is using the setup hotspot; trying known networks again"
+      stop_hotspot; hotspot_since=0; retry_until=$((t + RETRY_WINDOW)); offline_since=$t
+    fi
+  elif connected; then
+    offline_since=0 hotspot_since=0
+    write_state online "$(current_network)"
+  else
+    [ "$offline_since" -eq 0 ] && offline_since=$t
+    write_state connecting
+    if [ $((t - offline_since)) -ge "$GRACE" ] && [ "$t" -ge "$retry_until" ]; then
+      echo "No network for $((t - offline_since)) s; starting the setup hotspot"
+      save_scan
+      if start_hotspot; then hotspot_since=$t; write_state hotspot; fi
+    fi
+  fi
+  remember
+}
+
+result() { json result "$1" network "$2" message "$3" at "$(now)" | owned "$RESULT"; echo "$3"; }
+
+apply() {
+  [ -f "$REQUEST" ] || return 0
+  touch "$BUSY"
+  local action="" ssid="" password="" parts=()
+  # The request is JSON {"action", "ssid", "password"}; read it, then delete it (it holds a password).
+  mapfile -d '' -t parts < <(python3 -c '
+import json, sys
+r = json.load(open(sys.argv[1]))
+sys.stdout.write("\0".join([r.get("action", "save"), r["ssid"], r.get("password", "")]) + "\0")' "$REQUEST" 2>/dev/null)
+  action="${parts[0]:-}" ssid="${parts[1]:-}" password="${parts[2]:-}"
+  rm -f "$REQUEST"
+  if [ -z "${ssid:-}" ]; then rm -f "$BUSY"; result failed "" "That request couldn't be read."; return 0; fi
+
+  if [ "$action" = "save" ]; then
+    # Keep it for later: the Pi joins it by itself when it's in range.
+    nmcli connection delete "$ssid" >/dev/null 2>&1 || true
+    if [ -n "$password" ]; then
+      nmcli connection add type wifi ifname "$IFACE" con-name "$ssid" ssid "$ssid" \
+        wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$password" connection.autoconnect yes >/dev/null 2>&1
+    else
+      nmcli connection add type wifi ifname "$IFACE" con-name "$ssid" ssid "$ssid" connection.autoconnect yes >/dev/null 2>&1
+    fi
+    local ok=$?
+    rm -f "$BUSY"
+    if [ $ok -eq 0 ]; then result saved "$ssid" "Saved '$ssid'. The sign will join it when it's in range."
+    else result failed "$ssid" "Couldn't save '$ssid'."; fi
+    return 0
+  fi
+
+  # connect now: leave the hotspot and join the network
+  stop_hotspot
+  sleep 3
+  nmcli device wifi rescan ifname "$IFACE" >/dev/null 2>&1 || true
+  sleep 5
+  local args=(device wifi connect "$ssid" ifname "$IFACE")
+  [ -n "$password" ] && args+=(password "$password")
+  if nmcli --wait 40 "${args[@]}" >/dev/null 2>&1; then
+    nmcli connection modify "$ssid" connection.autoconnect yes >/dev/null 2>&1 || true
+    rm -f "$BUSY" "$WATCH"
+    write_state online "$ssid"
+    result connected "$ssid" "Connected to '$ssid'."
+  else
+    nmcli connection delete "$ssid" >/dev/null 2>&1 || true   # don't keep a wrong password
+    start_hotspot
+    rm -f "$BUSY"
+    write_state hotspot
+    result failed "$ssid" "Couldn't join '$ssid'. Check the password and try again."
+  fi
+}
+
+case "${1:-}" in
+  watch)
+    if ! command -v nmcli >/dev/null 2>&1; then
+      write_state unsupported; echo "NetworkManager isn't installed; Wi-Fi setup is off."; exec sleep infinity
+    fi
+    rm -f "$WATCH"
+    while true; do step; sleep 10; done ;;
+  step) step ;;
+  apply) apply ;;
+  *) echo "usage: $0 watch|step|apply" >&2; exit 2 ;;
+esac

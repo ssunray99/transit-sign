@@ -117,6 +117,8 @@ def fakes(tmp_path, monkeypatch):
     monkeypatch.setattr(app_mod, "geocode", fake_geocode)
     monkeypatch.setattr(app_mod, "UPDATE_REQUEST", tmp_path / ".update-request")
     monkeypatch.setattr(app_mod, "UPDATE_STATUS", tmp_path / ".update-status")
+    for name in ("WIFI_STATE", "WIFI_NETWORKS", "WIFI_STATUS", "WIFI_REQUEST"):
+        monkeypatch.setattr(app_mod, name, tmp_path / name.lower())
 
 
 @pytest.fixture(scope="module")
@@ -266,3 +268,65 @@ def test_restore_refuses_a_file_that_is_not_a_backup(open_page, tmp_path):
     page.set_input_files("#import-file", str(bad))
     page.wait_for_function("document.getElementById('backup-status').textContent.length > 0")
     assert "isn't a settings backup" in page.locator("#backup-status").inner_text()
+
+
+# ---- Wi-Fi ----------------------------------------------------------------
+
+def wifi_state(mode, **extra):
+    app_mod.WIFI_STATE.write_text(json.dumps({"mode": mode, "network": "", "hotspot_ssid": "Transit-Sign-Setup",
+                                              "hotspot_password": "abcd2345", "at": int(time.time()), **extra}))
+
+
+def test_sign_shows_wifi_setup_when_the_hotspot_is_on(open_page):
+    configure()
+    wifi_state("hotspot")
+    page = open_page("/?lite")
+    page.wait_for_selector(".station.setup.wifi")
+    assert page.locator(".station.setup.wifi img.qr").count() == 2
+    page.wait_for_function("[...document.querySelectorAll('img.qr')].every(i => i.naturalWidth > 0)")
+    text = page.locator(".station.setup.wifi").inner_text()
+    assert "Transit-Sign-Setup" in text and "abcd2345" in text and "10.42.0.1:8000/wifi" in text
+    assert page.locator("#hero").is_hidden()
+
+
+def test_sign_says_no_internet_while_reconnecting(open_page):
+    configure()
+    wifi_state("connecting")
+    page = open_page("/?lite")
+    page.wait_for_function("document.getElementById('stations').innerText.toUpperCase().includes('NO INTERNET')")
+    assert page.locator(".station .row").count() == 0
+
+
+def test_wifi_page_saves_a_network_with_its_password(open_page):
+    wifi_state("online", network="Wired connection 1")
+    app_mod.WIFI_NETWORKS.write_text(json.dumps([{"ssid": "New Place", "signal": 70, "secure": True}]))
+    page = open_page("/wifi", phone=True)
+    page.wait_for_selector("#form:not([hidden])")
+    assert "Wired connection 1" in page.locator("#now").inner_text()
+    assert page.locator("#go").inner_text() == "Save network"
+    page.click(".net")                                    # pick a scanned network
+    assert page.input_value("#ssid") == "New Place"
+    page.fill("#password", "correct-horse")
+    assert page.get_attribute("#password", "type") == "password"
+    page.click("#show")
+    assert page.get_attribute("#password", "type") == "text"  # check what you typed
+    page.click("#go")
+    page.wait_for_function("document.getElementById('password').value === ''")
+    assert json.loads(app_mod.WIFI_REQUEST.read_text()) == {"action": "save", "ssid": "New Place",
+                                                            "password": "correct-horse"}
+    assert no_sideways_scroll(page)
+
+
+def test_wifi_page_from_the_hotspot_joins_now(open_page):
+    wifi_state("hotspot")
+    page = open_page("/wifi", phone=True)
+    page.wait_for_selector("#form:not([hidden])")
+    assert page.locator("#go").inner_text() == "Join this network"
+    page.fill("#ssid", "HomeNet")
+    page.fill("#password", "short")
+    page.click("#go")
+    assert "at least 8" in page.locator("#msg").inner_text()  # caught before sending
+    page.fill("#password", "correct-horse")
+    page.click("#go")
+    page.wait_for_function("document.getElementById('password').value === ''")
+    assert json.loads(app_mod.WIFI_REQUEST.read_text())["action"] == "connect"

@@ -9,3 +9,11 @@ config.json
 .update-status
 .update-bad
 .os-update-status
+.wifi-state
+.wifi-watch
+.wifi-networks
+.wifi-request
+.wifi-request.tmp
+.wifi-status
+.wifi-busy
+.wifi-hotspot-password

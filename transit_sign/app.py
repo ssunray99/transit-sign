@@ -1,6 +1,7 @@
 """`uvicorn transit_sign.app:app`, then open http://localhost:8000"""
 from __future__ import annotations
 
+import json
 import os
 import re
 import socket
@@ -268,3 +269,87 @@ def api_import_config(body: BackupIn):
     except board.SettingsLocked as e:
         raise HTTPException(409, LOCKED_MESSAGE) from e
     return {"ok": True, "config": cfg}
+
+
+# ---- Wi-Fi (on a Raspberry Pi, through pi/wifi.sh) ---------------------------
+# pi/wifi.sh (run as root) writes these files; the app only reads them, and asks for a
+# change by writing WIFI_REQUEST, which a systemd path unit hands to "wifi.sh apply".
+WIFI_STATE = board.ROOT / ".wifi-state"
+WIFI_NETWORKS = board.ROOT / ".wifi-networks"
+WIFI_STATUS = board.ROOT / ".wifi-status"
+WIFI_REQUEST = board.ROOT / ".wifi-request"
+HOTSPOT_ADDRESS = "10.42.0.1"   # NetworkManager's address for the Pi on its own hotspot
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def wifi_info() -> dict:
+    st = _read_json(WIFI_STATE)
+    if not st:
+        return {"mode": "unsupported"}          # not a Pi with the Wi-Fi helper (e.g. Vercel)
+    mode = st.get("mode", "unknown")
+    if time.time() - st.get("at", 0) > 90:
+        mode = "unknown"                        # the helper stopped reporting
+    info = {"mode": mode, "network": st.get("network") or None,
+            "networks": _read_json(WIFI_NETWORKS) or [], "last": _read_json(WIFI_STATUS),
+            "pending": WIFI_REQUEST.exists()}
+    if mode == "hotspot":                       # shown on the sign's screen anyway
+        info["hotspot"] = {"ssid": st.get("hotspot_ssid"), "password": st.get("hotspot_password"),
+                           "page": f"http://{HOTSPOT_ADDRESS}:{os.environ.get('PORT', '8000')}/wifi"}
+    return info
+
+
+@app.get("/wifi")
+def wifi_page():
+    return FileResponse(STATIC / "wifi.html", headers=NO_CACHE)
+
+
+@app.get("/api/wifi")
+def api_wifi():
+    return wifi_info()
+
+
+class WifiIn(BaseModel):
+    action: Literal["save", "connect"] = "save"
+    ssid: str = Field(min_length=1, max_length=32)
+    password: str = Field(default="", max_length=63)
+
+
+@app.post("/api/wifi", status_code=202)
+def api_wifi_request(body: WifiIn):
+    if wifi_info()["mode"] == "unsupported":
+        raise HTTPException(409, "Wi-Fi can only be set up on the sign itself.")
+    if body.password and len(body.password) < 8:
+        raise HTTPException(400, "Wi-Fi passwords are at least 8 characters.")
+    tmp = WIFI_REQUEST.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # it holds a password
+    with os.fdopen(fd, "w") as f:
+        json.dump(body.model_dump(), f)
+    tmp.replace(WIFI_REQUEST)
+    return {"ok": True}
+
+
+def _wifi_escape(s: str) -> str:
+    return "".join("\\" + c if c in '\\;,:"' else c for c in s)
+
+
+@app.get("/api/wifi-qr.svg")
+def api_wifi_qr(kind: Literal["join", "page"] = "join"):
+    """QR codes for the hotspot screen: one joins the hotspot, the other opens /wifi."""
+    import io
+
+    import segno
+    info = wifi_info()
+    hs = info.get("hotspot")
+    if not hs:
+        raise HTTPException(404, "The setup hotspot isn't on.")
+    text = (f"WIFI:T:WPA;S:{_wifi_escape(hs['ssid'])};P:{_wifi_escape(hs['password'])};;"
+            if kind == "join" else hs["page"])
+    buf = io.BytesIO()
+    segno.make(text, error="m").save(buf, kind="svg", scale=8, dark="#000000", light="#ffffff", border=2)
+    return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})

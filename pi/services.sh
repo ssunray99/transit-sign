@@ -101,6 +101,44 @@ Unit=transit-sign-update.service
 WantedBy=multi-user.target
 EOF
 
+# Wi-Fi: keep an eye on the connection and run a setup hotspot when there's none
+# (pi/wifi.sh watch), and apply networks added from the phone's Wi-Fi page (wifi.sh apply).
+cat > "$UNITS/transit-sign-wifi.service" <<EOF
+[Unit]
+Description=Transit sign Wi-Fi watcher and setup hotspot
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+ExecStart=/bin/bash ${APP_DIR}/pi/wifi.sh watch
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat > "$UNITS/transit-sign-wifi-apply.service" <<EOF
+[Unit]
+Description=Apply a Wi-Fi network added from the sign's Wi-Fi page
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash ${APP_DIR}/pi/wifi.sh apply
+EOF
+
+cat > "$UNITS/transit-sign-wifi-apply.path" <<EOF
+[Unit]
+Description=Watch for Wi-Fi networks added from the sign's Wi-Fi page
+
+[Path]
+PathExists=${APP_DIR}/.wifi-request
+Unit=transit-sign-wifi-apply.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 # Raspberry Pi OS updates, security fixes included: every other month (1st of Jan, Mar,
 # May, Jul, Sep, Nov) at about 4:45am, after the sign's own 4am update. If the Pi was
 # off at that time, it runs soon after the next start-up.
@@ -130,5 +168,9 @@ EOF
 
 systemctl daemon-reload
 systemctl enable --quiet transit-sign-app.service transit-sign.service \
-  transit-sign-update.timer transit-sign-update.path transit-sign-os-update.timer
-systemctl start --quiet transit-sign-update.timer transit-sign-update.path transit-sign-os-update.timer || true
+  transit-sign-update.timer transit-sign-update.path transit-sign-os-update.timer \
+  transit-sign-wifi.service transit-sign-wifi-apply.path
+systemctl start --quiet transit-sign-update.timer transit-sign-update.path transit-sign-os-update.timer \
+  transit-sign-wifi-apply.path || true
+# Start or restart the Wi-Fi watcher so a new version of wifi.sh takes effect.
+systemctl restart --quiet transit-sign-wifi.service || true
