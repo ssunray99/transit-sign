@@ -14,15 +14,12 @@
   @font-face { font-family: "Doto"; font-weight: 900; font-display: block; src: url("/fonts/doto-latin-900-normal.woff2") format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 500; src: url("/fonts/barlow-condensed-latin-500-normal.woff2") format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url("/fonts/barlow-condensed-latin-600-normal.woff2") format("woff2"); }
-  @font-face { font-family: "Inter"; font-weight: 600; src: url("/fonts/inter-latin-600-normal.woff2") format("woff2"); }
-  @font-face { font-family: "Inter"; font-weight: 700; src: url("/fonts/inter-latin-700-normal.woff2") format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url("/fonts/barlow-condensed-latin-700-normal.woff2") format("woff2"); }
 </style>
 <style>
   :root {
     --bg: #000;
-    --case: #1c1c1c;      /* the metal housing around each display */
-    --sign: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;   /* station-sign lettering */
+    --lamp-rule: #8a5a14;  /* borders drawn as rows of lit LED dots */
     --panel: #0c0906;
     --rule: #2a1a08;
     --led: #ffa21f;        /* the amber of MTA countdown clocks */
@@ -105,30 +102,31 @@
     align-content: start;
     font-size: var(--u);
   }
-  /* Each station is a platform display: a metal case, a black-and-white station sign on
-     top, then the LED panel with its unlit lamps faintly showing. */
+  /* Each station is an LED platform display: a frame of lit dots, the station name in LED
+     lettering over a dotted rule, then the panel with its unlit lamps faintly showing. */
   .station {
     background: radial-gradient(circle, #160f05 32%, transparent 36%) 0 0 / 4px 4px, #000;
-    border: .35em solid var(--case);
-    border-radius: .3em;
-    box-shadow: 0 0 0 1px #000, 0 0 0 2px #2e2e2e;
+    border: .28em dotted var(--lamp-rule);
+    border-radius: .2em;
     padding: 0 0 .45em;
     overflow: hidden;
   }
   .station h2 {
-    /* NYC station signs: white lettering on black, under a thin white line */
-    margin: 0 0 .35em; padding: .55em .7em .3em;
-    background: linear-gradient(#000 0 .22em, #f2f2f2 .22em .34em, #000 .34em) #000;
-    color: #fff; font: 700 1.3em/1.15 var(--sign); letter-spacing: -.005em; text-transform: none;
-    text-shadow: none; -webkit-font-smoothing: antialiased;
+    margin: 0 0 .3em; padding: .4em .7em .35em;
+    border-bottom: .2em dotted var(--lamp-rule);
+    font-size: 1.35em; font-weight: 900; line-height: 1.15;
+    color: var(--led); text-shadow: 0 0 .35em rgba(255,140,0,.55);
     display: flex; justify-content: space-between; align-items: center; gap: 1em;
   }
   .station h2 .lines { display: inline-flex; gap: .2em; }
   .station h2 .lines .bullet { width: 1.3em; height: 1.3em; font-size: .78em; box-shadow: none; }
-  .station h2 .walk { font: 600 .72em/1 var(--sign); color: #a8a8a8; white-space: nowrap; }
-  .station h2 .badge { font: 700 .62em/1.2 var(--sign); text-transform: uppercase; letter-spacing: .02em; }
+  .station h2 .walk { font-size: .72em; color: var(--led-dim); text-shadow: none; white-space: nowrap; }
+  .station h2 .badge { border-style: dotted; border-width: .16em; }
+  body:not(.classic) header { border-bottom: 3px dotted var(--lamp-rule); }
+  body:not(.classic) footer { border-top: 3px dotted var(--lamp-rule); }
+  body:not(.classic) .bike { border-left: 3px dotted var(--lamp-rule); }
   .dir { padding: 0 .8em; }
-  .dir + .dir { margin-top: .35em; padding-top: .3em; border-top: .2em solid var(--case); }
+  .dir + .dir { margin-top: .35em; padding-top: .3em; border-top: .16em dotted #5a3b0e; }
   .dir-label {
     display: flex; justify-content: space-between; gap: 1em;
     font-size: .82em; line-height: 1.3; color: var(--led-dim); text-shadow: none;
@@ -247,11 +245,10 @@
   .classic .station h2 {
     margin: 0 0 .6em; padding: 0; background: none; color: inherit;
     font: inherit; font-size: 1.35em; letter-spacing: inherit; text-transform: inherit;
-    text-shadow: inherit; -webkit-font-smoothing: inherit; align-items: baseline;
+    border: 0; align-items: baseline;
   }
   .classic .station h2 .lines, .classic .dir-label span + span { display: none; }
-  .classic .station h2 .walk { font: inherit; font-size: .85em; color: var(--led-dim); }
-  .classic .station h2 .badge { font: inherit; font-size: .72em; text-transform: inherit; letter-spacing: inherit; }
+  .classic .station h2 .walk { font-size: .85em; }
   .classic .dir { padding: 0; }
   .classic .dir + .dir { margin-top: .7em; padding-top: .6em; border-top: 1px dashed var(--rule); }
   .classic .dir-label { display: block; font-size: .95em; line-height: normal; margin-bottom: .25em; }
