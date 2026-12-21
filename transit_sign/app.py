@@ -174,6 +174,7 @@ class BusStopIn(BaseModel):
     name: str = Field(default="", max_length=80)
     direction: str = Field(default="", max_length=3)
     routes: list[str] = Field(default_factory=list, max_length=12)
+    walk_min: Optional[int] = Field(default=None, ge=1, le=60)
 
 
 class BusesIn(BaseModel):
@@ -278,7 +279,7 @@ def api_save_config(body: ConfigIn):
     if body.buses is not None:
         saved_key = (old.get("buses") or {}).get("key", "")
         key = saved_key if body.buses.key is None else body.buses.key.strip()
-        stops = [s.model_dump() for s in body.buses.stops]
+        stops = [s.model_dump(exclude_none=True) for s in body.buses.stops]
         if key or stops:
             cfg["buses"] = {"key": key, "stops": stops}
         else:
@@ -487,7 +488,7 @@ async def api_save_bus_key(body: BusKeyIn):
 
 @app.get("/api/buses")
 async def api_buses():
-    """Next buses at the saved stops: for the setup page's preview now, the board later."""
+    """Next buses at the saved stops, for the setup page's "Check next buses"."""
     b = (board.load_config() or {}).get("buses") or {}
     if not b.get("key") or not b.get("stops"):
         return {"configured": False}

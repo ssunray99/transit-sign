@@ -185,7 +185,7 @@
     </div>
     <div class="extras" id="buses">
       <h2 style="margin-top:22px"><span class="num">4</span> Buses (optional)</h2>
-      <p class="hint" style="margin:0 0 6px">Pick bus stops now; they'll be ready for when buses are added to the board. Buses need a free MTA Bus Time key:
+      <p class="hint" style="margin:0 0 6px">Tick bus stops near you and their next buses show on the board. Buses need a free MTA Bus Time key:
         <a href="https://register.developer.obanyc.com/" target="_blank" rel="noopener">request one here</a> and it arrives by email
         (<a href="https://bustime.mta.info/developers" target="_blank" rel="noopener">more about Bus Time</a>).</p>
       <label for="bus-key">Bus Time key</label>
@@ -376,7 +376,8 @@ const tickedBusIds = () => new Set([...$("bus-stops").querySelectorAll("input:ch
 function busSetting() {
   const ids = tickedBusIds();
   const stops = Object.values(busStops).filter(s => ids.has(s.id))
-    .map(s => ({ id: s.id, name: s.name.slice(0, 80), direction: s.direction || "", routes: s.routes.slice(0, 12) }));
+    .map(s => ({ id: s.id, name: s.name.slice(0, 80), direction: s.direction || "", routes: s.routes.slice(0, 12),
+                 ...(s.walk_min ? { walk_min: Math.min(60, Math.max(1, s.walk_min)) } : {}) }));
   const key = $("bus-key").value.trim();
   return { key: key || null, stops };
 }
@@ -442,6 +443,9 @@ function showSavedBuses(b) {
   (b && b.stops || []).forEach(s => { busStops[s.id] = { ...busStops[s.id], ...s }; });
   renderBusStops(new Set((b && b.stops || []).map(s => s.id)));
   $("bus-check").hidden = !(b && b.has_key && b.stops && b.stops.length);
+  // Refresh the list (and walk times) quietly; nothing changes until you press Save.
+  if (hasKey && home) api("/api/buses/nearby", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...home, key: null }) }).then(showBusStops).catch(() => {});
 }
 
 $("save").addEventListener("click", async () => {
@@ -600,11 +604,11 @@ $("import-file").addEventListener("change", async e => {
       $("citibike").checked = existing.citibike !== false;
       $("clear").checked = existing.style === "clear";
       $("classic").checked = existing.look === "classic";
-      showSavedBuses(existing.buses);
       const h = existing.home;
       $("label").value = h.label;
       $("q").placeholder = "Search a new address to move the sign";
       home = { lat: h.lat, lon: h.lon };
+      showSavedBuses(existing.buses);
       $("namebox").hidden = false;
       renderStations(await api(`/api/nearby?lat=${h.lat}&lon=${h.lon}`));
     }

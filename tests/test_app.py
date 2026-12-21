@@ -195,8 +195,8 @@ def test_bus_settings_are_saved_but_the_key_never_comes_back(client):
                                      "stations": [{"stop_id": "L08"}], "buses": {"key": "", "stops": []}})
     assert "buses" not in board.load_config()
 
-    # Buses aren't on the board yet.
-    assert "buses" not in client.get("/api/arrivals").json()
+    # Without stops, no bus panel; the key never reaches the board.
+    assert client.get("/api/arrivals").json()["buses"] == []
 
 
 def test_bus_stop_codes_are_checked(client):
@@ -274,3 +274,24 @@ def test_save_bus_key_checks_it_first(client, monkeypatch):
     r = client.post("/api/buses/key", json={"key": f" {BUS_KEY} "})
     assert r.status_code == 200 and r.json()["stops"] == [stop] and BUS_KEY not in r.text
     assert board.load_config()["buses"] == {"stops": [], "key": BUS_KEY}
+
+
+def test_board_includes_buses_without_the_key(client, monkeypatch):
+    from transit_sign import extras
+    _setup_home(client)
+    client.post("/api/config", json={"home": {"label": "Home", "lat": 40.7173, "lon": -73.9569},
+                                     "stations": [{"stop_id": "L08"}],
+                                     "buses": {"key": BUS_KEY, "stops": [{"id": "302287", "name": "Bedford Av", "walk_min": 4},
+                                                                         {"id": "305000", "name": "Elsewhere"}]}})
+    seen = {}
+
+    def fake(ids, key):
+        seen["args"] = (ids, key)
+        return {"302287": [{"route": "B62", "to": "Queens Plaza", "at": 0, "min": 5, "away": ""}],
+                "305000": {"error": "No such stop"}}
+    monkeypatch.setattr(extras, "fetch_buses", fake)
+    r = client.get("/api/arrivals")
+    assert BUS_KEY not in r.text and seen["args"] == (["302287", "305000"], BUS_KEY)
+    b = r.json()["buses"]
+    assert b[0]["walk_min"] == 4 and b[0]["arrivals"][0]["route"] == "B62" and b[0]["error"] is None
+    assert b[1]["arrivals"] == [] and b[1]["error"] == "Bus times unavailable"

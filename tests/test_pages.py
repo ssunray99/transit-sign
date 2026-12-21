@@ -452,7 +452,7 @@ def test_lettering_comes_from_the_sign_itself(open_page, base_url):
     assert not [u for u in outside if "font" in u], outside
 
 
-def test_buses_are_set_up_on_the_setup_page_but_not_shown_on_the_board(open_page, monkeypatch):
+def test_buses_are_set_up_on_the_setup_page_and_shown_on_the_board(open_page, monkeypatch):
     configure()
     keys = []
 
@@ -463,6 +463,8 @@ def test_buses_are_set_up_on_the_setup_page_but_not_shown_on_the_board(open_page
     monkeypatch.setattr(extras, "bus_stops_near", fake_bus_stops)
     monkeypatch.setattr(extras, "bus_arrivals", lambda ids, key: {
         i: [{"route": "Q59", "to": "Ridgewood", "at": 0, "min": 3, "away": "approaching"}] for i in ids})
+    monkeypatch.setattr(extras, "fetch_buses", lambda ids, key: {
+        i: [{"route": "Q59", "to": "Ridgewood", "at": int(time.time()) + 600, "min": 10, "away": ""}] for i in ids})
 
     page = open_page("/setup", phone=True)
     page.wait_for_selector("#stations label.station")
@@ -508,8 +510,9 @@ def test_buses_are_set_up_on_the_setup_page_but_not_shown_on_the_board(open_page
     page2.wait_for_selector("#bus-stops input[value='302287']:checked")
     assert page2.is_visible("#bus-key-hint") and "my-bus-key" not in page2.content()
     board_page = open_page("/")
-    board_page.wait_for_selector(".station")
-    assert "Q59" not in board_page.text_content("body")
+    board_page.wait_for_selector(".station.buses .row")
+    panel = board_page.locator(".station.buses")
+    assert "LORIMER ST / METROPOLITAN AV" in panel.inner_text().upper() and panel.locator(".bus-pill").first.inner_text() == "Q59"
 
 
 def test_classic_look_keeps_three_trains(open_page):
@@ -535,3 +538,30 @@ def test_setup_page_switches_the_look(open_page):
     page.click("#save")
     page.wait_for_function("document.getElementById('status').textContent === ''")
     assert "look" not in board.load_config()
+
+
+def fake_buses(ids, key):
+    now = int(time.time())
+    return {"302287": [{"route": "B24", "to": "Greenpoint Manhattan Av", "at": now + 60 * m, "min": m, "away": ""}
+                       for m in (1, 4, 9, 17)],
+            "302300": [{"route": "Q59", "to": "Rego Park", "at": now + 60 * m, "min": m, "away": ""} for m in (6, 20)]}
+
+
+@pytest.mark.parametrize("look", ["", "&classic"])
+def test_board_shows_buses_you_can_catch(open_page, monkeypatch, look):
+    monkeypatch.setattr(extras, "fetch_buses", fake_buses)
+    board.save_config({"home": HOME, "stations": STATIONS[:3], "buses": {"key": "k", "stops": [
+        {"id": "302287", "name": "Metropolitan Av / Lorimer St", "direction": "E", "routes": ["B24"], "walk_min": 5},
+        {"id": "302300", "name": "Grand St / Union Av", "direction": "W", "routes": ["Q59"]}]}})
+    page = open_page("/?lite" + look)
+    page.wait_for_selector(".station.buses .row")
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 2")
+    stops = page.locator(".station.buses .dir")
+    assert "eastbound" in stops.nth(0).locator(".dir-label").inner_text().lower()
+    # 5-minute walk: the 1-minute bus is out of reach, the 4-minute one is worth a run.
+    assert [int(x[:-3] if x.upper().endswith("MIN") else x) for x in stops.nth(0).locator(".eta").all_inner_texts()] in ([4, 9, 17], [3, 8, 16])
+    assert "miss" in stops.nth(0).locator(".row").first.get_attribute("class")
+    # No walk time saved for this stop: everything coming is listed.
+    assert stops.nth(1).locator(".row").count() == 2
+    assert stops.nth(1).locator(".bus-pill").first.inner_text() == "Q59"
+    assert page.locator(".station:not(.buses)").first.locator(".dir").first.locator(".row").count() >= 1

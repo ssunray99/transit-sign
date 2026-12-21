@@ -9,7 +9,7 @@ A home countdown board for New York City subway arrivals, in the style of the am
 - Trains that will leave before you could walk to the station are dimmed, and a ticker tells you when to leave for the next one you can catch.
 - A big "next train" line at the top: when to leave for the next train you can still catch on your main line, in each direction, and from which station.
 - Citi Bike: live bikes, e-bikes and free docks at the two docks nearest you.
-- Buses (being set up): on the setup page you can pick nearby bus stops and check their next buses. They are not on the board yet. Buses need a free [MTA Bus Time key](https://register.developer.obanyc.com/).
+- Buses: pick nearby bus stops on the setup page and their next buses show on the board, in a "Buses" panel. Buses need a free [MTA Bus Time key](https://register.developer.obanyc.com/).
 - Service alerts for your lines: delays and suspensions get a red label on the station and lead the ticker; planned work follows.
 - Current weather next to the clock, with a heads-up when rain or snow is likely in the next 12 hours.
 - Set up from your phone: type your address and tick the stations you use. No files to edit.
@@ -64,7 +64,7 @@ Top-level options, all optional: `"headline": "L"` picks the line for the big "n
 ## How it works
 - `transit_sign/feed.py` downloads the MTA's GTFS-realtime feeds (every 15 seconds at most) and decodes the few protocol-buffer fields it needs, without extra packages.
 - `transit_sign/board.py` matches trains to your stations, works out each train's direction and destination, and flags the ones you can reach on foot. Where the MTA's direction name is vague ("Outbound"), it shows where the trains are actually going.
-- `transit_sign/extras.py` reads the MTA's service alerts (every 2 minutes) and keeps those in effect now for your lines; notices about particular stations are shown only for yours. Weather comes from [Open-Meteo](https://open-meteo.com), free and without a key, every 10 minutes. Citi Bike counts come from Citi Bike's public GBFS feed every 3 minutes (the file is about 1 MB, so this keeps data use near 15 GB a month). Bus stops and next buses come from MTA Bus Time, only when you ask on the setup page for now.
+- `transit_sign/extras.py` reads the MTA's service alerts (every 2 minutes) and keeps those in effect now for your lines; notices about particular stations are shown only for yours. Weather comes from [Open-Meteo](https://open-meteo.com), free and without a key, every 10 minutes. Citi Bike counts come from Citi Bike's public GBFS feed every 3 minutes (the file is about 1 MB, so this keeps data use near 15 GB a month). Next buses for your stops come from MTA Bus Time every 30 seconds, all stops at once.
 - `transit_sign/app.py` serves the board, the setup page, and address search through NYC's free GeoSearch service.
 - `transit_sign/static/` holds the board (`sign.html`) and the setup page (`setup.html`).
 

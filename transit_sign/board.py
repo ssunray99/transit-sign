@@ -161,7 +161,7 @@ def _direction(st: dict, stop_id: str, later: list[str]) -> str:
 
 
 def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dict] = None,
-          fetch=None, fetch_alerts=None, fetch_weather=None, fetch_citibike=None) -> dict:
+          fetch=None, fetch_alerts=None, fetch_weather=None, fetch_citibike=None, fetch_buses=None) -> dict:
     cfg = cfg or load_config()
     if not cfg:
         return {"configured": False}
@@ -169,6 +169,9 @@ def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dic
     fetch_alerts = fetch_alerts or extras.fetch_alerts
     fetch_weather = fetch_weather or extras.fetch_weather
     fetch_citibike = fetch_citibike or extras.fetch_citibike
+    fetch_buses = fetch_buses or extras.fetch_buses
+    bus_cfg = cfg.get("buses") or {}
+    bus_stops = bus_cfg.get("stops") or [] if bus_cfg.get("key") else []
     home = cfg["home"]
     names = {sid: s["name"] for sid, s in station_db().items()}
     terminals = {**names, **SHORT_NAMES, **cfg.get("terminals", {})}
@@ -176,14 +179,15 @@ def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dic
 
     feeds = sorted({feed.ROUTE_FEEDS[r] for st in stations for r in st["routes"] if r in feed.ROUTE_FEEDS})
     results, errors = {}, []
-    alerts_feed = weather_raw = bikes_raw = None
-    with ThreadPoolExecutor(len(feeds) + 3) as ex:
+    alerts_feed = weather_raw = bikes_raw = buses_raw = None
+    with ThreadPoolExecutor(len(feeds) + 4) as ex:
         futs = {f: ex.submit(fetch, f) for f in feeds}
         # Alerts and weather are extras: they load alongside the trains and are simply
         # left off the board if they fail.
         fa = ex.submit(fetch_alerts) if cfg.get("alerts", True) else None
         fw = ex.submit(fetch_weather, home["lat"], home["lon"]) if cfg.get("weather", True) else None
         fb = ex.submit(fetch_citibike) if cfg.get("citibike", True) else None
+        fbus = ex.submit(fetch_buses, [s["id"] for s in bus_stops], bus_cfg["key"]) if bus_stops else None
         for f, fut in futs.items():
             try:
                 results[f] = fut.result()
@@ -201,6 +205,10 @@ def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dic
             bikes_raw = fb.result() if fb else None
         except Exception:  # noqa: BLE001
             bikes_raw = None
+        try:
+            buses_raw = fbus.result() if fbus else None
+        except Exception:  # noqa: BLE001
+            buses_raw = {}
     now = now or time.time()
     try:
         citibike = extras.citibike_near(
@@ -253,6 +261,14 @@ def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dic
         badge = {"routes": [r for r in here["routes"] if r in st["routes"]], "label": here["badge"]} if here else None
         out.append({"name": st["name"], "walk_min": walk, "routes": st["routes"], "directions": dirs,
                     "alert": badge})
+    # Buses at the stops picked on the setup page (never the Bus Time key itself).
+    buses = []
+    for s in bus_stops:
+        got = (buses_raw or {}).get(s["id"])
+        buses.append({"id": s["id"], "name": s.get("name") or f"Stop {s['id']}", "direction": s.get("direction", ""),
+                      "routes": s.get("routes", []), "walk_min": s.get("walk_min"),
+                      "arrivals": got if isinstance(got, list) else [],
+                      "error": None if isinstance(got, list) else "Bus times unavailable"})
     stamps = [s for s, _ in results.values() if s]
     return {
         "configured": True,
@@ -266,6 +282,7 @@ def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dic
         "lines": sorted({r for st in stations for r in st["routes"]}, key=lambda r: (not r.isdigit(), r)),
         "weather": weather,
         "citibike": citibike,
+        "buses": buses,
         "headline": headline_route(cfg, stations),
         "style": cfg.get("style") if cfg.get("style") in ("clear", "led") else "led",
         "look": "classic" if cfg.get("look") == "classic" else "platform",

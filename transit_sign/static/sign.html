@@ -161,6 +161,13 @@
     text-shadow: none;
     box-shadow: 0 0 .4em rgba(255,255,255,.12);
   }
+  /* MTA bus route sign: white on bus blue */
+  .bus-pill {
+    justify-self: start; padding: .18em .3em; border-radius: .2em; background: #0039a6; color: #fff;
+    font: 700 .62em/1 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: 0; text-shadow: none; white-space: nowrap;
+  }
+  .station.buses .row { grid-template-columns: 1.35em 2.9em 1fr auto; }
+  .station.buses .dir-label span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .empty { font-size: 1.2em; color: var(--led-dim); padding: .2em 0; }
 
   footer {
@@ -293,6 +300,10 @@ let data = null, skew = 0, lastOk = 0, lastTicker = "";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const nowS = () => Date.now() / 1000 + skew;
 
+const BUS_DIR = { N: "northbound", S: "southbound", E: "eastbound", W: "westbound",
+                  NE: "northeast", NW: "northwest", SE: "southeast", SW: "southwest" };
+const busPill = route => `<span class="bus-pill">${esc(route)}</span>`;
+
 function bullet(route) {
   const c = (data.routes || {})[route] || { bg: "#888", fg: "#000" };
   return `<span class="bullet" style="background:${c.bg};color:${c.fg}">${esc(route)}</span>`;
@@ -368,29 +379,44 @@ function draw() {
   delete $("stations").dataset.panel;
   if (!data) return;
   const t = nowS();
-  const leave = [];
-  $("stations").innerHTML = data.stations.map(st => {
+  // What's listed: vehicles you'll make, after at most one you could make by hurrying (one
+  // due in at least 60% of the walk). Ones you can't reach even running aren't listed.
+  // With no walk time known, everything coming is listed.
+  const pick = (list, walk, n) => {
+    const all = list.map(v => ({ ...v, m: (v.at - t) / 60 })).filter(v => v.m > -0.25);
+    if (!walk) return all.slice(0, n);
+    const rush = all.filter(v => v.m < walk && v.m >= walk * 0.6).slice(-1);
+    const out = [...rush, ...all.filter(v => v.m >= walk)].slice(0, n);
+    return out.length ? out : all.slice(0, n);   // nothing reachable: show what's coming
+  };
+  const rowsHtml = (list, walk, mark, none) => list.length ? list.map((v, i) => {
+    const m = Math.max(0, Math.floor(v.m));
+    const eta = v.m < 1 ? "NOW" : `${m}<small class="unit">MIN</small>`;
+    const cls = ["row", walk && v.m < walk ? "miss" : "", v.m < 1 ? "now" : ""].join(" ");
+    return `<div class="${cls}"><span class="n">${i + 1}.</span>${mark(v.route)}<span class="to">${esc(v.to)}</span><span class="eta">${eta}</span></div>`;
+  }).join("") : `<div class="empty">${none}</div>`;
+
+  const subway = data.stations.map(st => {
     const dirs = st.directions.map(d => {
-      // Trains you'll make, after at most one you could make by hurrying (one due in at
-      // least 60% of the walk). Trains you can't reach even running aren't listed.
-      const all = d.trains.map(tr => ({ ...tr, m: (tr.at - t) / 60 })).filter(tr => tr.m > -0.25);
-      const rush = all.filter(tr => tr.m < st.walk_min && tr.m >= st.walk_min * 0.6).slice(-1);
-      let trains = [...rush, ...all.filter(tr => tr.m >= st.walk_min)].slice(0, perDir);
-      if (!trains.length) trains = all.slice(0, perDir);   // nothing reachable: show what's coming
-      const first = trains.find(tr => tr.m >= st.walk_min);
-      if (first) leave.push({ st, d, tr: first, leaveIn: Math.floor(first.m - st.walk_min) });
-      const rows = trains.length ? trains.map((tr, i) => {
-        const m = Math.max(0, Math.floor(tr.m));
-        const eta = tr.m < 1 ? "NOW" : `${m}<small class="unit">MIN</small>`;
-        const cls = ["row", tr.m < st.walk_min ? "miss" : "", tr.m < 1 ? "now" : ""].join(" ");
-        return `<div class="${cls}"><span class="n">${i + 1}.</span>${bullet(tr.route)}<span class="to">${esc(tr.to)}</span><span class="eta">${eta}</span></div>`;
-      }).join("") : `<div class="empty">No trains scheduled</div>`;
-      return `<div class="dir"><div class="dir-label"><span>To ${esc(d.label)}</span><span>Min</span></div>${rows}</div>`;
+      const trains = pick(d.trains, st.walk_min, perDir);
+      return `<div class="dir"><div class="dir-label"><span>To ${esc(d.label)}</span><span>Min</span></div>${rowsHtml(trains, st.walk_min, bullet, "No trains scheduled")}</div>`;
     }).join("");
     const badge = st.alert ? `<span class="badge">${st.alert.routes.map(bullet).join("")}${esc(st.alert.label)}</span>` : "";
     const lines = `<span class="lines">${(st.routes || []).map(bullet).join("")}</span>`;
     return `<section class="station"><h2><span class="title"><span>${esc(st.name)}</span>${lines}${badge}</span><span class="walk">${st.walk_min} min walk</span></h2>${dirs}</section>`;
   }).join("");
+
+  // Buses: one panel, a block per stop picked on the setup page.
+  const buses = data.buses || [];
+  const perStop = buses.length > 2 ? Math.min(perDir, 2) : perDir;
+  const busPanel = buses.length ? `<section class="station buses"><h2><span class="title"><span>Buses</span></span></h2>` +
+    buses.map(b => {
+      const where = [b.name, BUS_DIR[b.direction] || "", b.walk_min ? `${b.walk_min} min walk` : ""].filter(Boolean).join(" · ");
+      const rows = b.error ? `<div class="empty">${esc(b.error)}</div>`
+        : rowsHtml(pick(b.arrivals, b.walk_min, perStop), b.walk_min, busPill, "No buses due");
+      return `<div class="dir"><div class="dir-label"><span>${esc(where)}</span><span>Min</span></div>${rows}</div>`;
+    }).join("") + `</section>` : "";
+  $("stations").innerHTML = subway + busPanel;
 
   renderHero(t);
 

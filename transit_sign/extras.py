@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Optional
 
@@ -320,10 +321,12 @@ def parse_bus_visits(body: dict, now: float) -> list[dict]:
 
 
 def bus_arrivals(stop_ids: list[str], key: str, now: Optional[float] = None) -> dict:
-    """{stop_id: [arrivals]} for the saved stops (cached 30 s each); a failed stop maps to {"error": ...}."""
+    """{stop_id: [arrivals]} for the saved stops (cached 30 s each, asked for all at once);
+    a failed stop maps to {"error": ...}."""
     now = now or time.time()
     out = {}
-    for sid in stop_ids:
+
+    def one(sid):
         try:
             body = _get_json(f"bus:{sid}", f"{BUSTIME}/api/siri/stop-monitoring.json", BUS_TTL_S,
                              {"MonitoringRef": sid, "version": 2, "MaximumStopVisits": 6, "key": key})
@@ -331,4 +334,12 @@ def bus_arrivals(stop_ids: list[str], key: str, now: Optional[float] = None) -> 
         except Exception as e:  # noqa: BLE001
             msg = (str(e) or e.__class__.__name__).replace(key, "…") if key else str(e)
             out[sid] = {"error": msg[:200]}   # the key is part of the request address: never echo it
+
+    with ThreadPoolExecutor(max(1, min(6, len(stop_ids)))) as ex:
+        list(ex.map(one, stop_ids))
     return out
+
+
+def fetch_buses(stop_ids: list[str], key: str) -> dict:
+    """What the board uses (tests swap it for a fake)."""
+    return bus_arrivals(stop_ids, key)

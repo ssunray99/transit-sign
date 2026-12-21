@@ -12,3 +12,4 @@ def no_network_extras(monkeypatch):
     monkeypatch.setattr(extras, "fetch_alerts", offline)
     monkeypatch.setattr(extras, "fetch_weather", offline)
     monkeypatch.setattr(extras, "fetch_citibike", offline)
+    monkeypatch.setattr(extras, "fetch_buses", offline)
