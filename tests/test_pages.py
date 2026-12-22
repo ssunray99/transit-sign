@@ -565,3 +565,19 @@ def test_board_shows_buses_you_can_catch(open_page, monkeypatch, look):
     assert stops.nth(1).locator(".row").count() == 2
     assert stops.nth(1).locator(".bus-pill").first.inner_text() == "Q59"
     assert page.locator(".station:not(.buses)").first.locator(".dir").first.locator(".row").count() >= 1
+
+
+def test_board_fills_the_screen_when_there_is_room(open_page, monkeypatch):
+    # Three stations and buses (as on the sign at home) leave room: the lettering grows
+    # until the panels nearly reach the alerts line, and everything still fits.
+    monkeypatch.setattr(extras, "fetch_buses", fake_buses)
+    board.save_config({"home": HOME, "stations": STATIONS[:3], "headline": "L", "headline_dir": "N", "buses": {"key": "k", "stops": [
+        {"id": "302287", "name": "Metropolitan Av / Lorimer St", "direction": "E", "routes": ["B24"], "walk_min": 5}]}})
+    w, h = 1024, 600
+    page = open_page("/?lite", viewport={"width": w, "height": h})
+    page.wait_for_selector(".station.buses .row")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 2")
+    fit = float(page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--fit')"))
+    gap = page.evaluate("spare()")
+    assert fit > 1 and (gap < h * 0.06 or fit == 1.35)

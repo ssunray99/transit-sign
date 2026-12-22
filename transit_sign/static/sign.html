@@ -348,11 +348,28 @@ let perDir = 3, fit = 1;
 function fits() { return document.documentElement.scrollHeight <= innerHeight + 2; }
 function setFit(f) { fit = f; document.documentElement.style.setProperty("--fit", f); }
 
+// Room left between the lowest panel and the alerts line.
+function spare() {
+  const box = $("stations"), kids = [...box.children];
+  if (!kids.length) return 0;
+  return box.getBoundingClientRect().bottom - Math.max(...kids.map(k => k.getBoundingClientRect().bottom));
+}
+
 function render() {
   perDir = 3;
   setFit(1);
   draw();
   if (innerWidth <= 700 || !data || $("stations").dataset.panel) return;   // a phone can scroll
+  if (fits()) {
+    // Room to spare: make everything bigger to fill the screen (up to about a third),
+    // estimating the size in one go, then stepping back until it fits.
+    const free = spare();
+    if (free > 8) {
+      setFit(Math.min(1.35, Math.floor(100 * innerHeight / (innerHeight - free)) / 100));
+      while (!fits() && fit > 1) setFit(Math.max(1, Math.round((fit - 0.02) * 100) / 100));
+    }
+    return;
+  }
   while (!fits() && fit > 0.76) setFit(Math.round((fit - 0.04) * 100) / 100);
   if (!fits()) { perDir = 2; draw(); }
 }
