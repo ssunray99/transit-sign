@@ -12,7 +12,7 @@ A home countdown board for New York City subway arrivals, in the style of the am
 - Buses: pick nearby bus stops on the setup page and their next buses show on the board, in a "Buses" panel. Buses need a free [MTA Bus Time key](https://register.developer.obanyc.com/).
 - Service alerts for your lines: delays and suspensions get a red label on the station and lead the ticker; planned work follows.
 - Current weather next to the clock, with a heads-up when rain or snow is likely in the next 12 hours.
-- Clock mode: New York City and San Francisco side by side, drawn like travel posters whose skies follow the real sun and weather in each city. Show it instead of the board, or have the two take turns every 15 seconds.
+- Clock mode: San Francisco and New York City side by side, drawn like travel posters whose skies follow the real sun and weather in each city. Show it instead of the board, or have the two take turns every 15 seconds.
 - Set up from your phone: type your address and tick the stations you use. No files to edit.
 - Wi-Fi from your phone: add a network before you move the sign, or, if it can't connect, it starts a setup hotspot with QR codes on screen.
 - Full screen, keeps the display awake, and hides the cursor. Fits phones, tablets and TVs.

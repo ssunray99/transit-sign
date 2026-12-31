@@ -589,7 +589,8 @@ def test_clock_mode_shows_both_cities_and_no_trains(open_page):
     configure(screen="clock")
     page = open_page("/?lite")
     page.wait_for_selector("body.clock-on .city.sf .time")
-    assert page.locator(".city.ny h2").inner_text() == "New York City"
+    assert page.locator(".city h2").all_inner_texts() == ["San Francisco", "New York City"]
+    assert "Sun" not in page.locator(".city.sf .foot").inner_text()
     assert "44° Clear" in page.locator(".city.sf .foot").inner_text()
     assert page.locator("#stations").is_hidden()
     ny, sf = (page.evaluate(f"""new Intl.DateTimeFormat("en-US", {{timeZone: "{z}", hour: "numeric"}}).format()""")

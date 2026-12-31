@@ -1,9 +1,9 @@
-// Clock mode: New York City and San Francisco side by side, drawn like railway travel posters.
+// Clock mode: San Francisco and New York City side by side, drawn like railway travel posters.
 // Each sky follows the real sun and weather there. sign.html decides when it shows; drawCities() draws it.
 const Cities = (() => {
 const CITIES = [
-  { id: "ny", name: "New York City", tz: "America/New_York", lat: 40.71, lon: -73.96 },
   { id: "sf", name: "San Francisco", tz: "America/Los_Angeles", lat: 37.77, lon: -122.42 },
+  { id: "ny", name: "New York City", tz: "America/New_York", lat: 40.71, lon: -73.96 },
 ];
 // Colours by the sun's height in degrees: five sky bands (outermost first), then far, middle
 // and near ground, water, lit windows, sun or moon. Heights in between are blended.
@@ -112,17 +112,6 @@ function picture(id, sunHeight, weather) {
   for (let i = 0; i < (wx.snow || 0); i++) s += `<circle cx="${(r() * 512).toFixed()}" cy="${(250 + r() * 300).toFixed()}" r="${(1.3 + r() * 2.2).toFixed(1)}" fill="#fff" opacity=".9"/>`;
   return s + "</svg>";
 }
-const time = (ms, tz) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(ms);
-
-// The next sunrise or sunset, to the minute.
-function nextSun(ms, city) {
-  const up = t => sun(t, city.lat, city.lon) > -0.83;
-  const now = up(ms);
-  let t = ms;
-  for (let i = 0; i < 1440 && up(t) === now; i++) t += 60000;
-  return `${now ? "Sunset" : "Sunrise"} ${time(t, city.tz)}`;
-}
-
 let drawn = "";
 // Draws only when the minute or the weather changes, so it costs a slow Pi almost nothing.
 return function drawCities(el, ms, weather) {
@@ -137,7 +126,7 @@ return function drawCities(el, ms, weather) {
     return `<section class="city ${city.id}">${picture(city.id, sun(ms, city.lat, city.lon), w && w.text)}
       <div class="top"><h2>${city.name}</h2><span>${p.weekday}, ${p.month} ${p.day}</span></div>
       <div class="time">${p.hour}:${p.minute}<small>${p.dayPeriod}</small></div>
-      <div class="foot"><span class="wx2">${wx}</span><span>${nextSun(ms, city)}</span></div></section>`;
+      <div class="foot"><span class="wx2">${wx}</span></div></section>`;
   }).join("");
 };
 })();
