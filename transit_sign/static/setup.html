@@ -145,6 +145,18 @@
   }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
+<style>
+  .modes { display: grid; gap: 8px; margin-bottom: 6px; }
+  .mode { display: grid; grid-template-columns: 22px 96px minmax(0,1fr); gap: 12px; align-items: center; margin: 0; padding: 10px 12px;
+    background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); cursor: pointer; scroll-margin-bottom: 140px; }
+  .mode:has(:checked) { border-color: var(--amber); }
+  .mode:focus-within { outline: 2px solid var(--amber); outline-offset: 2px; }
+  .mode input { width: 20px; height: 20px; margin: 0; accent-color: var(--amber); }
+  .mode svg { width: 96px; border-radius: 6px; display: block; }
+  .mode b, .mode small { display: block; }
+  .mode b { color: var(--text); }
+  .mode small { color: var(--muted); font-size: 14px; line-height: 1.35; }
+</style>
 </head>
 <body>
 <main>
@@ -175,7 +187,19 @@
     <p class="hint" style="margin:0 0 10px">The closest ones are ticked. Change the walk times if yours are different.</p>
     <div class="stations" id="stations"></div>
     <div class="extras">
-      <h2 style="margin-top:22px"><span class="num">3</span> At the top of the board</h2>
+      <h2 style="margin-top:22px"><span class="num">3</span> What the screen shows</h2>
+      <div class="modes" role="radiogroup" aria-label="What the screen shows">
+        <label class="mode"><input type="radio" name="screen" value="transit" checked>
+          <svg viewBox="0 0 112 66" aria-hidden="true"><rect width="112" height="66" fill="#000"/><g fill="#ffa21f"><rect x="6" y="9" width="30" height="4"/><rect x="46" y="9" width="6" height="4"/><rect x="6" y="19" width="24" height="4"/><rect x="46" y="19" width="6" height="4"/><rect x="6" y="39" width="28" height="4"/><rect x="46" y="39" width="6" height="4"/><rect x="6" y="49" width="22" height="4"/><rect x="46" y="49" width="6" height="4"/><rect x="60" y="9" width="30" height="4"/><rect x="100" y="9" width="6" height="4"/><rect x="60" y="19" width="24" height="4"/><rect x="100" y="19" width="6" height="4"/><rect x="60" y="39" width="28" height="4"/><rect x="100" y="39" width="6" height="4"/><rect x="60" y="49" width="22" height="4"/><rect x="100" y="49" width="6" height="4"/></g></svg>
+          <span><b>Transit</b><small>Trains, buses and alerts</small></span></label>
+        <label class="mode"><input type="radio" name="screen" value="clock">
+          <svg viewBox="0 0 112 66" aria-hidden="true"><rect width="56" height="66" fill="#1b2e55"/><rect x="56" width="56" height="66" fill="#c0764a"/><circle cx="84" cy="52" r="20" fill="#f3b45c"/><path d="M0 66V46h9V38h8v10h7V30l3-7 3 7v16h8V36h8v12h10v18z" fill="#0a1228"/><path d="M56 56h56M56 53Q66 50 70 34Q84 64 98 34Q102 50 112 53" fill="none" stroke="#c8452c" stroke-width="2"/><path d="M70 32v28M98 32v28" stroke="#c8452c" stroke-width="3"/><path d="M0 60h112v6H0z" fill="#2a2138"/><g fill="#fbf1dc" font-family="sans-serif" font-size="15"><text x="7" y="19">7:42</text><text x="63" y="19">4:42</text></g><path d="M56 0v66" stroke="#f3e6cc"/></svg>
+          <span><b>Clock</b><small>New York City and San Francisco</small></span></label>
+        <label class="mode"><input type="radio" name="screen" value="alternate">
+          <svg viewBox="0 0 112 66" aria-hidden="true"><rect width="112" height="66" fill="#000"/><g fill="#ffa21f"><rect x="6" y="9" width="30" height="4"/><rect x="46" y="9" width="6" height="4"/><rect x="6" y="19" width="24" height="4"/><rect x="46" y="19" width="6" height="4"/><rect x="6" y="39" width="28" height="4"/><rect x="46" y="39" width="6" height="4"/><rect x="6" y="49" width="22" height="4"/><rect x="46" y="49" width="6" height="4"/><rect x="60" y="9" width="30" height="4"/><rect x="100" y="9" width="6" height="4"/><rect x="60" y="19" width="24" height="4"/><rect x="100" y="19" width="6" height="4"/><rect x="60" y="39" width="28" height="4"/><rect x="100" y="39" width="6" height="4"/><rect x="60" y="49" width="22" height="4"/><rect x="100" y="49" width="6" height="4"/></g><g clip-path="url(#half)"><rect width="56" height="66" fill="#1b2e55"/><rect x="56" width="56" height="66" fill="#c0764a"/><circle cx="84" cy="52" r="20" fill="#f3b45c"/><path d="M0 66V46h9V38h8v10h7V30l3-7 3 7v16h8V36h8v12h10v18z" fill="#0a1228"/><path d="M56 56h56M56 53Q66 50 70 34Q84 64 98 34Q102 50 112 53" fill="none" stroke="#c8452c" stroke-width="2"/><path d="M70 32v28M98 32v28" stroke="#c8452c" stroke-width="3"/><path d="M0 60h112v6H0z" fill="#2a2138"/><g fill="#fbf1dc" font-family="sans-serif" font-size="15"><text x="7" y="19">7:42</text><text x="63" y="19">4:42</text></g><path d="M56 0v66" stroke="#f3e6cc"/></g><clipPath id="half"><path d="M64 0h48v66H48z"/></clipPath></svg>
+          <span><b>Alternate</b><small>Switches between the two every 15 seconds</small></span></label>
+      </div>
+      <h2 style="margin-top:22px"><span class="num">4</span> At the top of the board</h2>
       <label for="headline">Big "next train" line</label>
       <select id="headline"></select>
       <p class="hint" style="margin:4px 0 12px">Shows when to leave for the next train you can catch, in each direction.</p>
@@ -184,7 +208,7 @@
       <label class="check"><input type="checkbox" id="classic"> Classic look: the sign's original design, instead of platform-style station signs</label>
     </div>
     <div class="extras" id="buses">
-      <h2 style="margin-top:22px"><span class="num">4</span> Buses (optional)</h2>
+      <h2 style="margin-top:22px"><span class="num">5</span> Buses (optional)</h2>
       <p class="hint" style="margin:0 0 6px">Tick bus stops near you and their next buses show on the board. Buses need a free MTA Bus Time key:
         <a href="https://register.developer.obanyc.com/" target="_blank" rel="noopener">request one here</a> and it arrives by email
         (<a href="https://bustime.mta.info/developers" target="_blank" rel="noopener">more about Bus Time</a>).</p>
@@ -463,7 +487,8 @@ $("save").addEventListener("click", async () => {
       body: JSON.stringify({ home: { label: ($("label").value.trim() || "Departures").slice(0, 40), ...home }, stations,
         ...headlineSetting($("headline").value),
         citibike: $("citibike").checked, style: $("clear").checked ? "clear" : "led",
-        look: $("classic").checked ? "classic" : "platform", buses: busSetting() }) });
+        look: $("classic").checked ? "classic" : "platform",
+        screen: document.querySelector("input[name=screen]:checked").value, buses: busSetting() }) });
     existing = res.config;
     $("bus-key").value = "";
     showSavedBuses(res.config.buses);
@@ -604,6 +629,8 @@ $("import-file").addEventListener("change", async e => {
       $("citibike").checked = existing.citibike !== false;
       $("clear").checked = existing.style === "clear";
       $("classic").checked = existing.look === "classic";
+      const mode = document.querySelector(`input[name=screen][value="${existing.screen || "transit"}"]`);
+      if (mode) mode.checked = true;
       const h = existing.home;
       $("label").value = h.label;
       $("q").placeholder = "Search a new address to move the sign";

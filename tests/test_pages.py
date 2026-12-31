@@ -581,3 +581,85 @@ def test_board_fills_the_screen_when_there_is_room(open_page, monkeypatch):
     fit = float(page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--fit')"))
     gap = page.evaluate("spare()")
     assert fit > 1 and (gap < h * 0.06 or fit == 1.35)
+
+
+# ---- clock mode ----------------------------------------------------------------
+
+def test_clock_mode_shows_both_cities_and_no_trains(open_page):
+    configure(screen="clock")
+    page = open_page("/?lite")
+    page.wait_for_selector("body.clock-on .city.sf .time")
+    assert page.locator(".city.ny h2").inner_text() == "New York City"
+    assert "44° Clear" in page.locator(".city.sf .foot").inner_text()
+    assert page.locator("#stations").is_hidden()
+    ny, sf = (page.evaluate(f"""new Intl.DateTimeFormat("en-US", {{timeZone: "{z}", hour: "numeric"}}).format()""")
+              for z in ("America/New_York", "America/Los_Angeles"))
+    assert page.locator(".city.ny .time").inner_text().startswith(ny.split()[0] + ":")
+    assert page.locator(".city.sf .time").inner_text().startswith(sf.split()[0] + ":")
+
+
+def test_clock_fits_at_its_widest(open_page):
+    """10:00 PM, the widest time, stays inside its half on the sizes a sign might be."""
+    configure(screen="clock")
+    page = open_page("/?lite")
+    page.wait_for_selector("body.clock-on .city")
+    for w, h in ((1024, 600), (800, 480), (1920, 1080), (390, 844)):
+        page.set_viewport_size({"width": w, "height": h})
+        assert page.evaluate("""async () => { await document.fonts.ready;
+          Cities(document.getElementById("cities"), Date.parse("2026-12-31T22:00-05:00"), {ny: {temp: -10, text: "Partly cloudy"}});
+          return [...document.querySelectorAll(".city")].every(c => { const box = c.getBoundingClientRect();
+            return [...c.querySelectorAll(".time, .top, .foot")].every(e => { const b = e.getBoundingClientRect();
+              return b.right <= box.right && b.bottom <= box.bottom && e.scrollWidth <= e.clientWidth + 1; }) &&
+                c.querySelector("small").getBoundingClientRect().right <= box.right - 2; }); }"""), (w, h)
+
+
+def test_alternate_mode_switches_every_15_seconds(open_page):
+    configure(screen="alternate")
+    page = open_page("/?lite")
+    page.wait_for_selector("#stations .row", state="attached")
+    shown = page.evaluate("""() => { const real = Date.now, base = Math.floor((real() + 60000) / 30000) * 30000, seen = [];
+      for (const s of [1, 14, 16, 29, 31]) { Date.now = () => base + s * 1000 - skew * 1000; tickScreen();
+        seen.push(document.body.classList.contains("clock-on")); }
+      Date.now = real; return seen; }""")
+    assert shown == [False, False, True, True, False]
+
+
+def test_every_kind_of_weather_draws(open_page):
+    configure(screen="clock")
+    page = open_page("/?lite")
+    page.wait_for_selector("body.clock-on .city")
+    looks = page.evaluate("""["Clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle", "Rain", "Showers", "Snow", "Storms"].map(text => {
+      Cities(document.getElementById("cities"), Date.parse("2026-12-31T12:50-05:00"), {ny: {temp: 40, text}, sf: {temp: 50, text}});
+      return document.querySelector(".city.ny svg").innerHTML; })""")
+    assert len(set(looks)) == 9 and not any("NaN" in x or "undefined" in x for x in looks)
+
+
+def test_setup_page_switches_the_screen(open_page):
+    configure()
+    page = open_page("/setup", phone=True)
+    page.wait_for_selector("#stations label.station")
+    assert page.is_checked("input[name=screen][value=transit]")
+    page.check("input[name=screen][value=alternate]")
+    page.click("#save")
+    page.wait_for_selector("#done:not([hidden])")
+    assert board.load_config()["screen"] == "alternate"
+    page.reload()
+    page.wait_for_function("document.querySelector('input[name=screen][value=alternate]').checked")
+    assert no_sideways_scroll(page)
+
+
+def test_sky_changes_gradually(open_page):
+    """Through a San Francisco evening no colour jumps from one minute to the next, clear or cloudy."""
+    configure(screen="clock")
+    page = open_page("/?lite")
+    page.wait_for_selector("body.clock-on .city")
+    for text in ("Clear", "Cloudy"):
+        worst = page.evaluate("""text => { let last, worst = 0;
+          for (let m = 0; m < 180; m++) {
+            Cities(document.getElementById("cities"), Date.parse("2026-12-31T16:00-08:00") + m * 60000, {sf: {temp: 50, text}});
+            const sky = [...document.querySelectorAll(".city.sf svg > :nth-child(-n+5)")].flatMap(e =>
+              [1, 3, 5].map(i => parseInt(e.getAttribute("fill").slice(i, i + 2), 16)));
+            if (last) sky.forEach((v, i) => worst = Math.max(worst, Math.abs(v - last[i])));
+            last = sky; }
+          return worst; }""", text)
+        assert 0 < worst <= 8, text

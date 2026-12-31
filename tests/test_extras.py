@@ -204,3 +204,18 @@ def test_bus_stops_near_lists_close_stops_with_routes(monkeypatch):
         raise AssertionError("should fail")
     except ValueError as e:
         assert "key" in str(e)
+
+
+def test_san_francisco_weather_only_loads_for_the_clock():
+    asked = []
+
+    def fetch_weather(lat, lon):
+        asked.append(round(lon))
+        return _weather()
+    cfg = {"home": {"label": "x", "lat": 40.7, "lon": -73.9}, "stations": [{"stop_id": "L08"}]}
+    b = board.board(cfg=cfg, fetch=lambda _f: (0, []), fetch_weather=fetch_weather)
+    assert b["screen"] == "transit" and asked == [-74] and b["city_weather"]["sf"] is None
+    asked.clear()
+    b = board.board(cfg={**cfg, "screen": "clock"}, fetch=lambda _f: (0, []), fetch_weather=fetch_weather)
+    assert b["screen"] == "clock" and sorted(asked) == [-122, -74]
+    assert b["city_weather"]["sf"]["temp"] == b["city_weather"]["ny"]["temp"] == 44

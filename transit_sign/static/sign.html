@@ -12,6 +12,8 @@
      same offline: Doto for the LED lettering, Barlow Condensed for clear lettering. */
   @font-face { font-family: "Doto"; font-weight: 700; font-display: block; src: url("/fonts/doto-latin-700-normal.woff2") format("woff2"); }
   @font-face { font-family: "Doto"; font-weight: 900; font-display: block; src: url("/fonts/doto-latin-900-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Jost"; font-weight: 400; src: url("/fonts/jost-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Jost"; font-weight: 500; src: url("/fonts/jost-latin-500-normal.woff2") format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 500; src: url("/fonts/barlow-condensed-latin-500-normal.woff2") format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url("/fonts/barlow-condensed-latin-600-normal.woff2") format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url("/fonts/barlow-condensed-latin-700-normal.woff2") format("woff2"); }
@@ -270,6 +272,29 @@
   .classic .row .eta .unit { display: inline; }
   .classic.clear .row { font-size: 1.75em; }
 </style>
+<style>
+  /* Clock mode covers the board, which keeps updating underneath. --k scales a 512x600 poster. */
+  #cities { --k: min(calc(50vw / 512), calc(100vh / 600)); position: fixed; inset: 0; z-index: 5; display: grid;
+    grid-template-columns: 1fr 1fr; gap: calc(6 * var(--k)); background: #f3e6cc;
+    font: 400 16px Jost, "Century Gothic", sans-serif; letter-spacing: 0; text-transform: none; text-shadow: none; opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; }
+  body.clock-on #cities { opacity: 1; visibility: visible; transition: opacity .6s; }
+  body.lite #cities { transition: none; }
+  body.clock-on > :not(#cities) { visibility: hidden; }
+  .city { position: relative; overflow: hidden; color: #fbf1dc; line-height: 1.2; }
+  .city svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .city .top, .city .foot { position: absolute; left: calc(34 * var(--k)); right: calc(34 * var(--k));
+    display: flex; justify-content: space-between; align-items: baseline; }
+  .city .top { top: calc(24 * var(--k)); font-size: calc(30 * var(--k)); }
+  .city h2 { margin: 0; font: inherit; font-weight: 500; letter-spacing: 0; text-transform: none; color: inherit; text-shadow: none; }
+  .city .time { position: absolute; left: calc(21 * var(--k)); top: calc(56 * var(--k)); white-space: nowrap;
+    font-size: calc(186 * var(--k)); line-height: 1; letter-spacing: -.045em; }
+  .city .time small { font-size: calc(26 * var(--k)); font-weight: 500; letter-spacing: 0; margin-left: calc(9 * var(--k)); }
+  .city .foot { bottom: calc(16 * var(--k)); font-size: calc(23 * var(--k)); font-weight: 500; }
+  @media (orientation: portrait) {
+    #cities { --k: min(calc(100vw / 512), calc(50vh / 600)); grid-template: 1fr 1fr / 1fr; }
+  }
+</style>
+<script src="/clock.js"></script>
 </head>
 <body>
 <div class="board" id="board">
@@ -288,6 +313,7 @@
   </main>
   <footer><span class="ticker" id="ticker">Checking service alerts…</span></footer>
 </div>
+<div id="cities"></div>
 <script>
 const POLL_MS = 20000;
 const params = new URLSearchParams(location.search);
@@ -526,13 +552,24 @@ async function checkWifi() {
   return false;
 }
 
+// What the screen shows: the transit board, the two-city clock, or each in turn. Wi-Fi and
+// first-time setup screens always win, since someone needs to act on them.
+const urlScreen = params.get("screen"), ALTERNATE_S = 15;
+function tickScreen() {
+  const screen = urlScreen || (data && data.screen);
+  const busy = !data || setupShown || wifiMode === "hotspot" || wifiMode === "connecting" || (wifiMode === "online" && wifiDetail);
+  const on = !busy && (screen === "clock" || (screen === "alternate" && Math.floor(nowS() / ALTERNATE_S) % 2 === 1));
+  if (on) Cities($("cities"), nowS() * 1000, data.city_weather);
+  document.body.classList.toggle("clock-on", on);
+}
+
 async function poll() {
-  if (await checkWifi()) return;
+  if (await checkWifi()) return tickScreen();
   try {
     const r = await fetch("api/arrivals", { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);
     const next = await r.json();
-    if (next.configured === false) { data = null; lastOk = Date.now(); return showSetup(); }
+    if (next.configured === false) { data = null; lastOk = Date.now(); tickScreen(); return showSetup(); }
     setupShown = false;
     data = next;
     skew = data.now - Date.now() / 1000;
@@ -556,11 +593,12 @@ async function poll() {
     if (!data) $("stations").innerHTML = `<div class="station"><div class="empty">Can't load arrivals (${esc(e.message)}). Retrying…</div></div>`;
   }
   render();
+  tickScreen();
 }
 
 poll();
 setInterval(poll, POLL_MS);
-setInterval(() => { tickClock(); }, 1000);
+setInterval(() => { tickClock(); tickScreen(); }, 1000);
 setInterval(render, 5000);
 tickClock();
 

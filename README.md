@@ -12,6 +12,7 @@ A home countdown board for New York City subway arrivals, in the style of the am
 - Buses: pick nearby bus stops on the setup page and their next buses show on the board, in a "Buses" panel. Buses need a free [MTA Bus Time key](https://register.developer.obanyc.com/).
 - Service alerts for your lines: delays and suspensions get a red label on the station and lead the ticker; planned work follows.
 - Current weather next to the clock, with a heads-up when rain or snow is likely in the next 12 hours.
+- Clock mode: New York City and San Francisco side by side, drawn like travel posters whose skies follow the real sun and weather in each city. Show it instead of the board, or have the two take turns every 15 seconds.
 - Set up from your phone: type your address and tick the stations you use. No files to edit.
 - Wi-Fi from your phone: add a network before you move the sign, or, if it can't connect, it starts a setup hotspot with QR codes on screen.
 - Full screen, keeps the display awake, and hides the cursor. Fits phones, tablets and TVs.
@@ -59,7 +60,7 @@ Each station needs only its `stop_id`, the MTA's 3-character station ID. Its nam
 | `routes` | Only show these lines, e.g. `["Q"]`. |
 | `direction_by_next_stops` | Sort trains by where they go next instead of the MTA's N/S codes. For example `{"S": ["M18", "M19", "M20", "M21", "M22", "M23"]}` puts every train that still has those stops ahead under `S`. This is already built in for the Jamaica line in Brooklyn. |
 
-Top-level options, all optional: `"headline": "L"` picks the line for the big "next train" line, `"headline_dir": "N"` or `"S"` limits it to one direction (`""` for the headline turns it off; without it, the line serving the most of your stations is used), `"citibike": false`, `"alerts": false` and `"weather": false` turn those off, `"style": "clear"` uses a solid typeface instead of LED dots (or add `?clear` to the address), `"look": "classic"` brings back the original board design instead of the platform-style station signs (or add `?classic`),, `"terminals": {"stop_id": "Name"}` renames destinations, and `"buses": {"key": "…", "stops": [{"id": "302287"}]}` holds your Bus Time key and bus stops (the setup page never shows the key again once saved; the settings backup does include it). The setup page sets the headline and Citi Bike for you. Set `SIGN_CONFIG` to keep the file somewhere else.
+Top-level options, all optional: `"headline": "L"` picks the line for the big "next train" line, `"headline_dir": "N"` or `"S"` limits it to one direction (`""` for the headline turns it off; without it, the line serving the most of your stations is used), `"citibike": false`, `"alerts": false` and `"weather": false` turn those off, `"style": "clear"` uses a solid typeface instead of LED dots (or add `?clear` to the address), `"look": "classic"` brings back the original board design instead of the platform-style station signs (or add `?classic`), `"screen": "clock"` shows the New York / San Francisco clock instead of the board and `"screen": "alternate"` switches between them every 15 seconds (or add `?screen=clock`), `"terminals": {"stop_id": "Name"}` renames destinations, and `"buses": {"key": "…", "stops": [{"id": "302287"}]}` holds your Bus Time key and bus stops (the setup page never shows the key again once saved; the settings backup does include it). The setup page sets the headline and Citi Bike for you. Set `SIGN_CONFIG` to keep the file somewhere else.
 
 ## How it works
 - `transit_sign/feed.py` downloads the MTA's GTFS-realtime feeds (every 15 seconds at most) and decodes the few protocol-buffer fields it needs, without extra packages.
@@ -86,7 +87,7 @@ pytest -m "not browser"                       # server, board logic and Pi scrip
 python -m playwright install chromium && pytest -m browser   # the pages in a real browser
 ```
 
-Subway data: MTA real-time feeds, service alerts and the MTA Subway Stations dataset (data.ny.gov). Weather: Open-Meteo.com (CC BY 4.0). Fonts: Doto and Barlow Condensed (SIL Open Font License, in `transit_sign/static/fonts`). Bike share: Citi Bike / Lyft GBFS. Buses: MTA Bus Time. This project is not affiliated with or endorsed by the MTA.
+Subway data: MTA real-time feeds, service alerts and the MTA Subway Stations dataset (data.ny.gov). Weather: Open-Meteo.com (CC BY 4.0). Fonts: Doto, Barlow Condensed and Jost (SIL Open Font License, in `transit_sign/static/fonts`). Bike share: Citi Bike / Lyft GBFS. Buses: MTA Bus Time. This project is not affiliated with or endorsed by the MTA.
 
 ## License
 MIT. See [LICENSE](LICENSE).

@@ -15,6 +15,7 @@ from . import extras, feed
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIONS_FILE = Path(__file__).resolve().parent / "data" / "stations.json"
+SAN_FRANCISCO = (37.775, -122.419)  # for the weather on the two-city clock
 HORIZON_MIN = 60           # ignore trains further out than this
 WALK_M_PER_MIN = 80.0      # about 3 mph
 STREET_GRID_FACTOR = 1.25  # straight line -> walking distance on the street grid
@@ -172,6 +173,7 @@ def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dic
     fetch_buses = fetch_buses or extras.fetch_buses
     bus_cfg = cfg.get("buses") or {}
     bus_stops = bus_cfg.get("stops") or [] if bus_cfg.get("key") else []
+    screen = cfg.get("screen") if cfg.get("screen") in ("clock", "alternate") else "transit"
     home = cfg["home"]
     names = {sid: s["name"] for sid, s in station_db().items()}
     terminals = {**names, **SHORT_NAMES, **cfg.get("terminals", {})}
@@ -179,13 +181,15 @@ def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dic
 
     feeds = sorted({feed.ROUTE_FEEDS[r] for st in stations for r in st["routes"] if r in feed.ROUTE_FEEDS})
     results, errors = {}, []
-    alerts_feed = weather_raw = bikes_raw = buses_raw = None
-    with ThreadPoolExecutor(len(feeds) + 4) as ex:
+    alerts_feed = weather_raw = sf_raw = bikes_raw = buses_raw = None
+    with ThreadPoolExecutor(len(feeds) + 5) as ex:
         futs = {f: ex.submit(fetch, f) for f in feeds}
         # Alerts and weather are extras: they load alongside the trains and are simply
         # left off the board if they fail.
         fa = ex.submit(fetch_alerts) if cfg.get("alerts", True) else None
         fw = ex.submit(fetch_weather, home["lat"], home["lon"]) if cfg.get("weather", True) else None
+        # San Francisco's weather, only when the two-city clock is in use
+        fsf = ex.submit(fetch_weather, *SAN_FRANCISCO) if fw and screen != "transit" else None
         fb = ex.submit(fetch_citibike) if cfg.get("citibike", True) else None
         fbus = ex.submit(fetch_buses, [s["id"] for s in bus_stops], bus_cfg["key"]) if bus_stops else None
         for f, fut in futs.items():
@@ -201,6 +205,10 @@ def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dic
             weather_raw = fw.result() if fw else None
         except Exception:  # noqa: BLE001
             weather_raw = None
+        try:
+            sf_raw = fsf.result() if fsf else None
+        except Exception:  # noqa: BLE001
+            sf_raw = None
         try:
             bikes_raw = fb.result() if fb else None
         except Exception:  # noqa: BLE001
@@ -220,6 +228,10 @@ def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dic
         weather = extras.summarize_weather(weather_raw) if weather_raw else None
     except (KeyError, TypeError, ValueError):
         weather = None
+    try:
+        sf_weather = extras.summarize_weather(sf_raw) if sf_raw else None
+    except (KeyError, TypeError, ValueError):
+        sf_weather = None
 
     out = []
     for st in stations:
@@ -285,6 +297,8 @@ def board(now: Optional[float] = None, per_direction: int = 8, cfg: Optional[dic
         "buses": buses,
         "headline": headline_route(cfg, stations),
         "style": cfg.get("style") if cfg.get("style") in ("clear", "led") else "led",
+        "screen": screen,
+        "city_weather": {"ny": weather, "sf": sf_weather},
         "look": "classic" if cfg.get("look") == "classic" else "platform",
         # Only one direction in the headline, e.g. "N" for Manhattan-bound; None = both.
         "headline_dir": cfg.get("headline_dir") if cfg.get("headline_dir") in ("N", "S") else None,

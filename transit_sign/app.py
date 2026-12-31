@@ -34,6 +34,11 @@ def sign():
     return FileResponse(STATIC / "sign.html", headers=NO_CACHE)
 
 
+@app.get("/clock.js")
+def clock_js():
+    return FileResponse(STATIC / "clock.js", headers=NO_CACHE, media_type="text/javascript")
+
+
 @app.get("/setup")
 def setup_page():
     return FileResponse(STATIC / "setup.html", headers=NO_CACHE)
@@ -192,6 +197,9 @@ class ConfigIn(BaseModel):
     citibike: bool = True
     style: Literal["led", "clear"] = "led"   # lettering: LED dots, or a solid typeface
     look: Literal["platform", "classic"] = "platform"   # platform-sign design, or the original one
+    # What the screen shows: the board, the New York / San Francisco clock, or each for 15 s.
+    # None: leave it as it is.
+    screen: Optional[Literal["transit", "clock", "alternate"]] = None
     buses: Optional[BusesIn] = None          # None: leave the saved bus settings as they are
 
 
@@ -276,6 +284,10 @@ def api_save_config(body: ConfigIn):
         cfg["style"] = "clear"
     if body.look == "classic":
         cfg["look"] = "classic"
+    if body.screen == "transit":
+        cfg.pop("screen", None)
+    elif body.screen:
+        cfg["screen"] = body.screen
     if body.buses is not None:
         saved_key = (old.get("buses") or {}).get("key", "")
         key = saved_key if body.buses.key is None else body.buses.key.strip()
@@ -318,6 +330,7 @@ class BackupIn(BaseModel):
     weather: Optional[bool] = None
     style: Optional[Literal["led", "clear"]] = None
     look: Optional[Literal["platform", "classic"]] = None
+    screen: Optional[Literal["transit", "clock", "alternate"]] = None
     terminals: Optional[dict[str, str]] = Field(default=None, max_length=200)
     buses: Optional[BusesIn] = None
 
