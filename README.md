@@ -87,7 +87,7 @@ pytest -m "not browser"                       # server, board logic and Pi scrip
 python -m playwright install chromium && pytest -m browser   # the pages in a real browser
 ```
 
-Subway data: MTA real-time feeds, service alerts and the MTA Subway Stations dataset (data.ny.gov). Weather: Open-Meteo.com (CC BY 4.0). Fonts: Doto, Barlow Condensed and Jost (SIL Open Font License, in `transit_sign/static/fonts`). Bike share: Citi Bike / Lyft GBFS. Buses: MTA Bus Time. This project is not affiliated with or endorsed by the MTA.
+Subway data: MTA real-time feeds, service alerts and the MTA Subway Stations dataset (data.ny.gov). Weather: Open-Meteo.com (CC BY 4.0). Fonts: Doto, Barlow Condensed and Jost (SIL Open Font License, in `transit_sign/static/fonts`). Bike share: Citi Bike / Lyft GBFS. Buses: MTA Bus Time. Clock skyline: NYC Open Data building footprints. This project is not affiliated with or endorsed by the MTA.
 
 ## License
 MIT. See [LICENSE](LICENSE).
