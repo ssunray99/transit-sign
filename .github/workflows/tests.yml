@@ -20,8 +20,8 @@ jobs:
         # Raspberry Pi OS Bookworm ships Python 3.11; Trixie ships 3.13.
         python-version: ["3.11", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install
@@ -37,8 +37,8 @@ jobs:
     # The board and setup page in a real browser (tests/test_pages.py).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Install
@@ -56,7 +56,7 @@ jobs:
       contents: write
     concurrency: release-stable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Move stable to this tested version
