@@ -5,10 +5,10 @@ name = "transit-sign"
 version = "1.0.0"
 requires-python = ">=3.11"
 dependencies = [
-    "fastapi==0.165.0",
+    "fastapi==0.170.1",
     "httpx==0.29.0",
     "segno==1.6.6",
-    "uvicorn==0.55.0",
+    "uvicorn==0.58.0",
 ]
 
 [tool.pytest.ini_options]
